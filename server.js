@@ -70,13 +70,16 @@ function requireAdmin(req, res, next) {
 
 // ---------- Auth ----------
 app.post('/api/register', (req, res) => {
-  const { name, phone, password, device } = req.body || {};
+  const { name, phone, password, device, work, gear, lens } = req.body || {};
   if (!name || !phone || !password) return res.status(400).json({ error: 'Vui lòng nhập đủ tên, số điện thoại và mật khẩu' });
   if (db.users.some(u => u.phone === phone)) return res.status(400).json({ error: 'Số điện thoại đã được đăng ký' });
   const user = {
     id: db.users.reduce((m, u) => Math.max(m, u.id), 0) + 1,
     name, phone, password,
     device: device || '',
+    work: Array.isArray(work) ? work : [],
+    gear: gear || '',
+    lens: lens || '',
     role: 'member',
     status: 'pending', // admin must approve
     createdAt: new Date().toISOString()
@@ -97,7 +100,7 @@ app.post('/api/login', (req, res) => {
 });
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, device: u.device || '' };
+  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, device: u.device || '', work: u.work || [], gear: u.gear || '', lens: u.lens || '' };
 }
 
 app.get('/api/me', auth, (req, res) => {

@@ -176,3 +176,14 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px
 .section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 16px 16px 8px; }
 
 .history-item { font-size: 12.5px; color: var(--muted); padding: 4px 0; border-bottom: 1px dashed var(--border); }
+
+/* ---------- Checkbox group (register form) ---------- */
+.chk-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.chk {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 18px; padding: 7px 12px; font-size: 13px; color: var(--text);
+  cursor: pointer; margin: 0 !important;
+}
+.chk input { width: auto; accent-color: var(--accent); margin: 0; }
+.chk:has(input:checked) { border-color: var(--accent); background: rgba(224, 68, 110, .15); }

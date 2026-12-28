@@ -50,15 +50,20 @@ function renderAuth() {
       ${mode === 'register' ? `
       <label>Họ và tên</label>
       <input id="f-name" placeholder="Nguyễn Văn A" autocomplete="name">
-      <label>Thiết bị sử dụng</label>
-      <select id="f-device">
-        <option value="">— Chọn thiết bị —</option>
-        <option value="iPhone">iPhone</option>
-        <option value="Android">Android</option>
-        <option value="Máy tính">Máy tính</option>
-        <option value="iPhone + Máy tính">iPhone + Máy tính</option>
-        <option value="Android + Máy tính">Android + Máy tính</option>
-      </select>` : ''}
+      <label>Công việc (chọn nhiều)</label>
+      <div class="chk-group" id="f-work">
+        ${['Quay phim','Chụp hình','Dựng video','Edit hình','Flycam'].map(w => `
+          <label class="chk"><input type="checkbox" value="${w}"> ${w}</label>`).join('')}
+      </div>
+      <label>Thiết bị (chọn nhiều)</label>
+      <div class="chk-group" id="f-gear">
+        ${['Sony a74','Sony a75','Sony fx3','Flycam (DJI/…)','Gimbal','Đèn / Led'].map(g => `
+          <label class="chk"><input type="checkbox" value="${g}"> ${g}</label>`).join('')}
+      </div>
+      <label>Thiết bị khác (nếu có)</label>
+      <input id="f-gear-other" placeholder="VD: Sony a7c, Zcam e2...  " autocomplete="off">
+      <label>Len đang có</label>
+      <input id="f-lens" placeholder="VD: 24-70 f2.8, 35 f1.8, 50 f1.4..." autocomplete="off">` : ''}
       <label>Số điện thoại / Tài khoản</label>
       <input id="f-phone" placeholder="admin hoặc 09xx xxx xxx" inputmode="tel" autocomplete="tel">
       <label>Mật khẩu</label>
@@ -82,8 +87,12 @@ function renderAuth() {
           await boot();
         } else {
           if (!name || !phone || !pass) { toast('Nhập đủ thông tin', true); return; }
-          const device = document.querySelector('#f-device') ? document.querySelector('#f-device').value : '';
-          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass, device } });
+          const work = Array.from(document.querySelectorAll('#f-work input:checked')).map(i => i.value);
+          const gearChecked = Array.from(document.querySelectorAll('#f-gear input:checked')).map(i => i.value);
+          const gearOther = (document.querySelector('#f-gear-other')?.value || '').trim();
+          const gear = [...gearChecked, gearOther].filter(Boolean).join(', ');
+          const lens = (document.querySelector('#f-lens')?.value || '').trim();
+          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass, work, gear, lens } });
           toast(r.message);
           mode = 'login'; draw();
         }
@@ -336,13 +345,19 @@ function renderMembers() {
 }
 function memberRow(u, isPending) {
   const initial = u.name.charAt(0).toUpperCase();
+  const tags = [
+    (u.work || []).map(w => `💼 ${esc(w)}`),
+    u.gear ? u.gear.split(',').map(g => `📷 ${esc(g.trim())}`) : [],
+    u.lens ? [`🔭 ${esc(u.lens)}`] : []
+  ].flat().filter(Boolean);
   return `
   <div style="padding:0 16px">
     <div class="member-row">
       <div class="avatar">${initial}</div>
       <div style="flex:1">
-        <div style="font-weight:600">${esc(u.name)} ${u.device ? `<span class="badge" style="font-size:10px">📱 ${esc(u.device)}</span>` : ''}</div>
+        <div style="font-weight:600">${esc(u.name)}</div>
         <div style="font-size:12px;color:var(--muted)">${esc(u.phone)} • ${u.status === 'pending' ? 'Chờ duyệt' : u.status === 'rejected' ? 'Bị từ chối' : u.role === 'admin' ? 'Quản trị' : 'Thành viên'}</div>
+        ${tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${tags.map(t => `<span class="badge" style="font-size:10px">${t}</span>`).join('')}</div>` : ''}
       </div>
       <button class="pill mini" data-act="approve" data-id="${u.id}" style="display:${isPending ? '' : 'none'}">✓ Duyệt</button>
       <button class="pill mini" data-act="reject" data-id="${u.id}" style="display:${isPending ? '' : 'none'}">✕ Từ chối</button>
