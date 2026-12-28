@@ -77,7 +77,7 @@ function renderAuth() {
     $('#btn-login').onclick = () => { mode = 'login'; draw(); };
     $('#btn-register').onclick = () => { mode = 'register'; draw(); };
     $('#btn-go').onclick = async () => {
-      const name = $('#f-name').value.trim();
+      const name = document.querySelector('#f-name') ? document.querySelector('#f-name').value.trim() : '';
       const phone = $('#f-phone').value.trim();
       const pass = $('#f-pass').value;
       try {
