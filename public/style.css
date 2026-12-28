@@ -205,3 +205,13 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px
 .crew-row select, .crew-row input { padding: 8px 8px; font-size: 13px; }
 .cr-del { background: none; border: none; color: var(--red); font-size: 15px; padding: 4px; }
 .paid-toggle { margin: 4px 0; }
+
+/* ---------- Password eye toggle ---------- */
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-eye {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; font-size: 18px; padding: 6px 8px;
+  color: var(--muted); cursor: pointer; line-height: 1;
+}
+.pw-eye:active { transform: translateY(-50%) scale(.9); }

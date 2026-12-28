@@ -33,6 +33,26 @@ function toast(msg, err) {
 }
 const STATUS_LABEL = { todo: 'Chuẩn bị làm', doing: 'Đang làm', done: 'Đã làm', awaiting_payment: 'Chờ thanh toán' };
 
+/* Render a password input with eye toggle (show/hide) */
+function pwField(id, placeholder, autocomplete) {
+  return `
+  <div class="pw-wrap">
+    <input id="${id}" type="password" placeholder="${placeholder}" autocomplete="${autocomplete}">
+    <button type="button" class="pw-eye" data-eye="${id}" tabindex="-1">👁</button>
+  </div>`;
+}
+function bindPwEyes(root) {
+  root.querySelectorAll('.pw-eye').forEach(btn => {
+    btn.onclick = () => {
+      const input = document.getElementById(btn.dataset.eye);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? '🙈' : '👁';
+    };
+  });
+}
+
 /* ================= AUTH ================= */
 function renderAuth() {
   let mode = 'login';
@@ -67,7 +87,7 @@ function renderAuth() {
       <label>Số điện thoại / Tài khoản</label>
       <input id="f-phone" placeholder="admin hoặc 09xx xxx xxx" inputmode="tel" autocomplete="tel">
       <label>Mật khẩu</label>
-      <input id="f-pass" type="password" placeholder="••••••••" autocomplete="current-password">
+      ${pwField('f-pass', '••••••••', 'current-password')}
       <div style="height:16px"></div>
       <button class="btn primary block" id="btn-go">${mode === 'login' ? 'Đăng nhập' : 'Đăng ký chờ duyệt'}</button>
       <p style="color:var(--muted);font-size:12.5px;margin-top:14px;text-align:center">
@@ -76,6 +96,7 @@ function renderAuth() {
     </div>`;
     $('#btn-login').onclick = () => { mode = 'login'; draw(); };
     $('#btn-register').onclick = () => { mode = 'register'; draw(); };
+    bindPwEyes(app);
     $('#btn-go').onclick = async () => {
       const name = document.querySelector('#f-name') ? document.querySelector('#f-name').value.trim() : '';
       const phone = $('#f-phone').value.trim();
@@ -495,15 +516,18 @@ function renderMeTab() {
         <label>Tên hiển thị</label>
         <input id="p-name" value="${esc(u.name)}">
         <label>Mật khẩu hiện tại</label>
-        <input id="p-old" type="password" placeholder="Nhập mật khẩu hiện tại">
+        ${pwField('p-old', 'Nhập mật khẩu hiện tại', 'current-password')}
         <label>Mật khẩu mới (để trống nếu không đổi)</label>
-        <input id="p-new" type="password" placeholder="Tối thiểu 4 ký tự">
+        ${pwField('p-new', 'Tối thiểu 4 ký tự', 'new-password')}
+        <label>Xác nhận mật khẩu mới</label>
+        ${pwField('p-new2', 'Nhập lại mật khẩu mới', 'new-password')}
         <div style="height:14px"></div>
         <button class="btn primary block" id="p-save">Lưu</button>
         <div style="height:8px"></div>
         <button class="btn block" id="p-close">Đóng</button>
       </div>`;
     document.body.appendChild(back);
+    bindPwEyes(back);
     back.querySelector('#p-close').onclick = () => back.remove();
     back.querySelector('#p-save').onclick = async () => {
       const newName = back.querySelector('#p-name').value.trim();
@@ -516,6 +540,7 @@ function renderMeTab() {
         }
         if (newPw) {
           if (!oldPw) { toast('Nhập mật khẩu hiện tại để đổi', true); return; }
+          if (newPw !== back.querySelector('#p-new2').value) { toast('Mật khẩu mới nhập lại không khớp', true); return; }
           await API.req('/me/password', { method: 'POST', body: { oldPassword: oldPw, newPassword: newPw } });
         }
         back.remove();
