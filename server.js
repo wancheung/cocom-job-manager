@@ -12,41 +12,123 @@ const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// ---------- Data store ----------
-let db = { users: [], jobs: [], nextJobId: 1 };
+// Load .env if present (local dev convenience; on Render use dashboard env vars)
+(function loadEnv() {
+  try {
+    const envPath = path.join(__dirname, '.env');
+    if (!fs.existsSync(envPath)) return;
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)\s*$/);
+      if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim();
+    }
+  } catch (e) {}
+})();
 
-function loadDb() {
+// ---------- Data store: Supabase (primary) with local file fallback ----------
+// Keys come from environment variables only (never hardcoded - repo is public)
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_SECRET = process.env.SUPABASE_SECRET_KEY || '';
+const supabaseEnabled = !!(SUPABASE_URL && SUPABASE_SECRET);
+
+let db = { users: [], jobs: [], nextJobId: 1 };
+let saveTimer = null;
+let supabaseOk = false;
+
+async function loadDb() {
+  if (supabaseEnabled) {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_state?select=data&id=eq.1`, {
+        headers: { apikey: SUPABASE_SECRET, Authorization: `Bearer ${SUPABASE_SECRET}` }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        if (rows.length > 0 && rows[0].data) {
+          db = rows[0].data;
+          supabaseOk = true;
+          console.log('Loaded data from Supabase');
+        } else {
+          // row missing (SQL not run) -> create it
+          const put = await fetch(`${SUPABASE_URL}/rest/v1/app_state`, {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_SECRET,
+              Authorization: `Bearer ${SUPABASE_SECRET}`,
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates'
+            },
+            body: JSON.stringify({ id: 1, data: db })
+          });
+          if (put.ok) { supabaseOk = true; console.log('Initialized app_state row in Supabase'); }
+          else console.error('Supabase init failed:', put.status, await put.text());
+        }
+      } else {
+        console.error('Supabase load failed:', res.status, await res.text());
+      }
+    } catch (e) {
+      console.error('Supabase unreachable:', e.message);
+    }
+  }
+  // Local file: fallback source (Supabase down) or one-time migration up
   try {
     if (fs.existsSync(DATA_FILE)) {
-      db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-      if (!db.users) db.users = [];
-      if (!db.jobs) db.jobs = [];
-      if (!db.nextJobId) db.nextJobId = db.jobs.length + 1;
+      const local = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+      const hasLocalData = local.users && local.users.length;
+      if (!supabaseOk && hasLocalData) {
+        db = local;
+        console.log('Using local file data (Supabase unavailable)');
+      } else if (supabaseOk && hasLocalData && (!db.users || db.users.length === 0)) {
+        db = local;
+        await pushToSupabase();
+        console.log('Migrated local data to Supabase');
+      }
     }
-  } catch (e) { console.error('Load db error', e); }
+  } catch (e) { console.error('Local load error', e.message); }
+  if (!db.users) db.users = [];
+  if (!db.jobs) db.jobs = [];
+  if (!db.nextJobId) db.nextJobId = db.jobs.length + 1;
+  migrateAndSeed();
 }
+
+async function pushToSupabase() {
+  if (!supabaseOk) return;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/app_state`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_SECRET,
+        Authorization: `Bearer ${SUPABASE_SECRET}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify({ id: 1, data: db, updated_at: new Date().toISOString() })
+    });
+    if (!res.ok) console.error('Supabase save failed:', res.status);
+  } catch (e) { console.error('Supabase save error:', e.message); }
+}
+
+// Debounced save: write local file immediately (cheap), Supabase shortly after
 function saveDb() {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+  try { fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2)); } catch (e) {}
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(pushToSupabase, 800);
 }
-loadDb();
 
-// Migrate old-format jobs (assigneeId) -> crew format
-for (const j of db.jobs) {
-  if (!Array.isArray(j.crew)) {
-    j.crew = j.assigneeId ? [{ userId: j.assigneeId, role: '', fee: j.budget || 0, paid: false, copyDone: false, editDone: false }] : [];
-    delete j.assigneeId;
-    j.customer = j.customer || '';
+function migrateAndSeed() {
+  for (const j of db.jobs) {
+    if (!Array.isArray(j.crew)) {
+      j.crew = j.assigneeId ? [{ userId: j.assigneeId, role: '', fee: j.budget || 0, paid: false, copyDone: false, editDone: false }] : [];
+      delete j.assigneeId;
+      j.customer = j.customer || '';
+    }
   }
-}
-
-// Seed admin
-if (db.users.length === 0) {
-  db.users.push({
-    id: 1, name: 'Trần Văn Chương', phone: 'admin', password: 'admin123',
-    role: 'admin', status: 'approved', createdAt: new Date().toISOString(),
-    work: [], gear: '', lens: '', pushSubs: []
-  });
-  saveDb();
+  if (db.users.length === 0) {
+    db.users.push({
+      id: 1, name: 'Trần Văn Chương', phone: 'admin', password: 'admin123',
+      role: 'admin', status: 'approved', createdAt: new Date().toISOString(),
+      work: [], gear: '', lens: '', pushSubs: []
+    });
+    saveDb();
+  }
 }
 
 // ---------- Web Push (VAPID) ----------
@@ -371,4 +453,6 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => console.log(`COCOM Job Manager running on http://localhost:${PORT}`));
+loadDb().then(() => {
+  app.listen(PORT, () => console.log(`COCOM Job Manager running on http://localhost:${PORT}`));
+});
