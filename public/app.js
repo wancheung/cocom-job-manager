@@ -567,6 +567,7 @@ function memberRow(u, isPending) {
       </div>
       <button class="pill mini" data-act="approve" data-id="${u.id}" style="display:${isPending ? '' : 'none'}">✓ Duyệt</button>
       <button class="pill mini" data-act="reject" data-id="${u.id}" style="display:${isPending ? '' : 'none'}">✕ Từ chối</button>
+      <button class="pill mini" data-act="delete" data-id="${u.id}" data-name="${esc(u.name)}" style="color:var(--red)">🗑 Xóa</button>
     </div>
   </div>`;
 }
@@ -577,6 +578,14 @@ document.addEventListener('click', async e => {
     try {
       await API.req(`/users/${b.dataset.id}/${b.dataset.act}`, { method: 'POST' });
       toast(b.dataset.act === 'approve' ? 'Đã duyệt' : 'Đã từ chối');
+      await loadUsers();
+    } catch (err) { toast(err.message, true); }
+  }
+  if (b.dataset.act === 'delete') {
+    if (!confirm(`Xóa thành viên "${b.dataset.name}"?\n\nNgười này sẽ bị gỡ khỏi mọi job ekip. Không thể hoàn tác.`)) return;
+    try {
+      await API.req(`/users/${b.dataset.id}/delete`, { method: 'POST' });
+      toast('Đã xóa thành viên');
       await loadUsers();
     } catch (err) { toast(err.message, true); }
   }

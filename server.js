@@ -258,6 +258,21 @@ app.post('/api/users/:id/reject', auth, requireAdmin, (req, res) => {
   saveDb();
   res.json({ ok: true });
 });
+app.post('/api/users/:id/delete', auth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user.id) return res.status(400).json({ error: 'Không thể xóa chính mình' });
+  const u = db.users.find(x => x.id === id);
+  if (!u) return res.status(404).json({ error: 'Không tìm thấy thành viên' });
+  db.users = db.users.filter(x => x.id !== id);
+  // Remove them from all job crews
+  for (const j of db.jobs) {
+    if (Array.isArray(j.crew) && j.crew.some(c => c.userId === id)) {
+      j.crew = j.crew.filter(c => c.userId !== id);
+    }
+  }
+  saveDb();
+  res.json({ ok: true });
+});
 
 // ---------- Push notifications ----------
 app.get('/api/push/public-key', (req, res) => {
