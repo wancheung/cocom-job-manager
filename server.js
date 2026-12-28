@@ -139,6 +139,25 @@ app.get('/api/me', auth, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
+// Change my own password
+app.post('/api/me/password', auth, (req, res) => {
+  const { oldPassword, newPassword } = req.body || {};
+  if (req.user.password !== oldPassword) return res.status(400).json({ error: 'Mật khẩu hiện tại không đúng' });
+  if (!newPassword || String(newPassword).length < 4) return res.status(400).json({ error: 'Mật khẩu mới phải từ 4 ký tự trở lên' });
+  req.user.password = newPassword;
+  saveDb();
+  res.json({ ok: true });
+});
+
+// Update my own name
+app.post('/api/me/profile', auth, (req, res) => {
+  const { name } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Tên không được để trống' });
+  req.user.name = String(name).trim();
+  saveDb();
+  res.json({ ok: true, user: publicUser(req.user) });
+});
+
 // ---------- Users (admin) ----------
 app.get('/api/users', auth, requireAdmin, (req, res) => {
   res.json(db.users.map(publicUser));
