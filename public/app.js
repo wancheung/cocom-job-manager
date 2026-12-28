@@ -47,11 +47,11 @@ function renderAuth() {
         <button class="pill ${mode === 'login' ? 'active' : ''}" id="btn-login">Đăng nhập</button>
         <button class="pill ${mode === 'register' ? 'active' : ''}" id="btn-register">Đăng ký</button>
       </div>
+      ${mode === 'register' ? `
       <label>Họ và tên</label>
-      <input id="f-name" placeholder="Nguyễn Văn A" autocomplete="name">
-      ${mode === 'register' ? '' : ''}
-      <label>Số điện thoại</label>
-      <input id="f-phone" placeholder="09xx xxx xxx" inputmode="tel" autocomplete="tel">
+      <input id="f-name" placeholder="Nguyễn Văn A" autocomplete="name">` : ''}
+      <label>Số điện thoại / Tài khoản</label>
+      <input id="f-phone" placeholder="admin hoặc 09xx xxx xxx" inputmode="tel" autocomplete="tel">
       <label>Mật khẩu</label>
       <input id="f-pass" type="password" placeholder="••••••••" autocomplete="current-password">
       <div style="height:16px"></div>
