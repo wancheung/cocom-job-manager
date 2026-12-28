@@ -467,6 +467,23 @@ function showJobModal(job) {
       <select id="m-status">
         ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
+      ${!isNew && (job.crew || []).some(c => c.fee > 0) ? `
+      <label>💰 Thanh toán cát-xé (đã trả: ${(job.crew || []).filter(c => c.paid).length}/${(job.crew || []).length})</label>
+      <div id="m-pay">
+        ${(job.crew || []).map(c => {
+          const cu = users.find(u => u.id === c.userId) || { name: '(đã xóa)', bank: '' };
+          const parsed = parseBank(cu.bank);
+          return `
+          <div class="pay-row ${c.paid ? 'paid' : ''}" data-uid="${c.userId}">
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:600;font-size:13.5px">${esc(cu.name)} ${c.paid ? '✅' : '⏳'}</div>
+              <div style="font-size:11.5px;color:var(--muted)">${c.role ? esc(c.role) + ' • ' : ''}<b style="color:var(--gold)">${money(c.fee)}</b></div>
+            </div>
+            ${parsed ? `<button class="pill mini" data-pay-qr="${c.userId}" data-fee="${c.fee}">📱 QR</button>` : `<span class="badge" style="font-size:10px">Chưa khai bank</span>`}
+            <button class="pill mini" data-pay-toggle="${c.userId}" style="${c.paid ? 'color:var(--green)' : ''}">${c.paid ? '↩ Hoàn tác' : '✓ Đã trả'}</button>
+          </div>`;
+        }).join('')}
+      </div>` : ''}
       <div style="height:14px"></div>
       <button class="btn primary block" id="m-save">${isNew ? 'Tạo job (gửi thông báo cho ekip)' : 'Lưu thay đổi'}</button>
       <div style="height:8px"></div>
@@ -475,6 +492,38 @@ function showJobModal(job) {
     </div>`;
   document.body.appendChild(back);
   const crewBox = back.querySelector('#m-crew');
+
+  // Payment: QR per member with their exact fee; toggle paid
+  back.querySelectorAll('[data-pay-qr]').forEach(btn => {
+    btn.onclick = () => {
+      const uid = Number(btn.dataset.payQr);
+      const fee = Number(btn.dataset.fee) || 0;
+      const cu = users.find(u => u.id === uid);
+      const parsed = cu && parseBank(cu.bank);
+      if (!parsed) return toast('Thành viên chưa khai tài khoản ngân hàng', true);
+      showPayQr(cu, parsed, fee, job);
+    };
+  });
+  back.querySelectorAll('[data-pay-toggle]').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = Number(btn.dataset.payToggle);
+      const entry = (job.crew || []).find(c => c.userId === uid);
+      if (!entry) return;
+      const next = !entry.paid;
+      try {
+        const r = await API.req(`/jobs/${job.id}/edit`, { method: 'POST', body: { paidMap: { [uid]: next } } });
+        entry.paid = next;
+        job = r.job; // refresh local copy
+        // update UI state
+        state.jobs = state.jobs.map(j => j.id === r.job.id ? r.job : j);
+        btn.textContent = next ? '↩ Hoàn tác' : '✓ Đã trả';
+        btn.style.color = next ? 'var(--green)' : '';
+        btn.closest('.pay-row').classList.toggle('paid', next);
+        toast(next ? '✅ Đã đánh dấu trả ' + money(entry.fee) : 'Đã hoàn tác');
+        loadStats();
+      } catch (e) { toast(e.message, true); }
+    };
+  });
   function bindCrewRow(row) {
     row.querySelector('.cr-del').onclick = () => { row.remove(); };
   }
@@ -852,6 +901,44 @@ async function renderReport() {
         </div>`}
       </div>`;
   } catch (e) { toast(e.message, true); }
+}
+
+/* QR thanh toán 1 người với đúng số tiền (dán vào modal job) */
+function showPayQr(member, parsed, fee, job) {
+  const name = encodeURIComponent(parsed.holder || member.name || '');
+  const info = encodeURIComponent('COCOM ' + (job.code || '') + ' ' + member.name);
+  const url = `https://img.vietqr.io/image/${parsed.code || 'MB'}-${parsed.acc}-compact2.png?amount=${fee}&addInfo=${info}&accountName=${name}`;
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal">
+      <h3>📱 Thanh toán cho ${esc(member.name)}</h3>
+      <div class="row2" style="display:flex;gap:8px;margin:8px 0;flex-wrap:wrap">
+        <span class="badge money">💰 ${money(fee)}</span>
+        ${job?.dueDate ? `<span class="badge">📅 ${esc(job.dueDate)}</span>` : ''}
+      </div>
+      <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
+        ${esc(parsed.code || '')} • Số TK: <b style="color:var(--text)">${esc(parsed.acc)}</b>
+      </div>
+      <div style="text-align:center;background:#fff;border-radius:12px;padding:10px">
+        <img src="${url}" alt="QR thanh toán" style="max-width:100%;border-radius:8px"
+          onerror="this.parentElement.innerHTML='<p style=color:#888;font-size:12px>Không tải được QR</p>'">
+        <div style="color:#333;font-size:13px;font-weight:600;margin-top:6px">${esc(parsed.holder || member.name)} • ${money(fee)}</div>
+        <div style="color:#555;font-size:11px">Quét bằng app ngân hàng — số tiền điền sẵn</div>
+      </div>
+      <div style="height:12px"></div>
+      <button class="btn green block" id="pq-paid">✅ Chuyển xong — đánh dấu Đã trả</button>
+      <div style="height:8px"></div>
+      <button class="btn block" id="pq-close">Đóng</button>
+    </div>`;
+  document.body.appendChild(back);
+  back.querySelector('#pq-close').onclick = () => back.remove();
+  back.querySelector('#pq-paid').onclick = () => {
+    // Tìm và bấm nút toggle tương ứng trong modal job
+    const btn = document.querySelector(`[data-pay-toggle="${member.id}"]`);
+    if (btn) btn.click();
+    back.remove();
+  };
 }
 
 /* ================= NOTIFICATIONS (Web Push) ================= */

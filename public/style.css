@@ -210,6 +210,14 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px
 .admin-actions { display: flex; gap: 8px; padding: 0 16px 10px; flex-wrap: wrap; }
 .admin-actions .btn { padding: 8px 12px; font-size: 13px; }
 
+/* ---------- Payment rows (per member) ---------- */
+.pay-row {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 10px; margin-bottom: 6px;
+}
+.pay-row.paid { border-color: var(--green); background: rgba(45, 212, 160, .08); }
+
 /* ---------- Password eye toggle ---------- */
 .pw-wrap { position: relative; }
 .pw-wrap input { padding-right: 44px; }
