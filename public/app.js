@@ -83,7 +83,9 @@ function renderAuth() {
       <label>Thiết bị khác (nếu có)</label>
       <input id="f-gear-other" placeholder="VD: Sony a7c, Zcam e2...  " autocomplete="off">
       <label>Len đang có</label>
-      <input id="f-lens" placeholder="VD: 24-70 f2.8, 35 f1.8, 50 f1.4..." autocomplete="off">` : ''}
+      <input id="f-lens" placeholder="VD: 24-70 f2.8, 35 f1.8, 50 f1.4..." autocomplete="off">
+      <label>Tài khoản ngân hàng (để nhận thanh toán cát-xé)</label>
+      <input id="f-bank" placeholder="VD: MB Bank - 0901234567 - NGUYEN MINH TUAN" autocomplete="off">` : ''}
       <label>Số điện thoại / Tài khoản</label>
       <input id="f-phone" placeholder="admin hoặc 09xx xxx xxx" inputmode="tel" autocomplete="tel">
       <label>Mật khẩu</label>
@@ -113,7 +115,8 @@ function renderAuth() {
           const gearOther = (document.querySelector('#f-gear-other')?.value || '').trim();
           const gear = [...gearChecked, gearOther].filter(Boolean).join(', ');
           const lens = (document.querySelector('#f-lens')?.value || '').trim();
-          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass, work, gear, lens } });
+          const bank = (document.querySelector('#f-bank')?.value || '').trim();
+          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass, work, gear, lens, bank } });
           toast(r.message);
           mode = 'login'; draw();
         }
@@ -603,12 +606,24 @@ function renderMeTab() {
           <div style="font-size:12px;color:var(--muted)">${esc(u.phone)} • ${u.role === 'admin' ? 'Quản trị' : 'Thành viên'}</div>
         </div>
       </div>
+      <label style="margin-top:14px">Tài khoản ngân hàng (để nhận thanh toán cát-xé)</label>
+      <div style="display:flex;gap:6px">
+        <input id="me-bank" placeholder="VD: MB Bank - 0901234567 - NGUYEN MINH TUAN" value="${esc(u.bank || '')}">
+        <button class="btn" id="me-bank-save" style="padding:0 14px;white-space:nowrap">Lưu</button>
+      </div>
       <button class="btn block" id="btn-logout" style="margin-top:16px;border-color:var(--red);color:var(--red)">Đăng xuất</button>
       <div style="height:10px"></div>
       <button class="btn block" id="btn-changepw">Đổi mật khẩu</button>
       <p style="color:var(--muted);font-size:12px;margin-top:16px;text-align:center">COCOM Job Manager • v1.0<br>Cài app: mở link trên Safari/Chrome → Chia sẻ → Thêm vào Màn hình chính</p>
     </div>`;
   $('#btn-logout').onclick = logout;
+  $('#me-bank-save').onclick = async () => {
+    try {
+      const r = await API.req('/me/profile', { method: 'POST', body: { bank: $('#me-bank').value.trim() } });
+      API.user = r.user;
+      toast('Đã lưu tài khoản ngân hàng');
+    } catch (e) { toast(e.message, true); }
+  };
   $('#btn-changepw').onclick = () => {
     const back = document.createElement('div');
     back.className = 'modal-back';

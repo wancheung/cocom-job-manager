@@ -183,7 +183,7 @@ function requireAdmin(req, res, next) {
 
 // ---------- Auth ----------
 app.post('/api/register', (req, res) => {
-  const { name, phone, password, device, work, gear, lens } = req.body || {};
+  const { name, phone, password, device, work, gear, lens, bank } = req.body || {};
   if (!name || !phone || !password) return res.status(400).json({ error: 'Vui lòng nhập đủ tên, số điện thoại và mật khẩu' });
   if (db.users.some(u => u.phone === phone)) return res.status(400).json({ error: 'Số điện thoại đã được đăng ký' });
   const user = {
@@ -193,6 +193,7 @@ app.post('/api/register', (req, res) => {
     work: Array.isArray(work) ? work : [],
     gear: gear || '',
     lens: lens || '',
+    bank: bank || '',
     role: 'member',
     status: 'pending',
     createdAt: new Date().toISOString(),
@@ -214,7 +215,7 @@ app.post('/api/login', (req, res) => {
 });
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, work: u.work || [], gear: u.gear || '', lens: u.lens || '' };
+  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, work: u.work || [], gear: u.gear || '', lens: u.lens || '', bank: u.bank || '' };
 }
 
 app.get('/api/me', auth, (req, res) => {
@@ -231,11 +232,14 @@ app.post('/api/me/password', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Update my own name
+// Update my own name / bank
 app.post('/api/me/profile', auth, (req, res) => {
-  const { name } = req.body || {};
-  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Tên không được để trống' });
-  req.user.name = String(name).trim();
+  const { name, bank } = req.body || {};
+  if (name !== undefined) {
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'Tên không được để trống' });
+    req.user.name = String(name).trim();
+  }
+  if (bank !== undefined) req.user.bank = String(bank).trim().slice(0, 100);
   saveDb();
   res.json({ ok: true, user: publicUser(req.user) });
 });
@@ -488,9 +492,9 @@ app.get('/api/export/jobs', auth, requireAdmin, (req, res) => {
 });
 
 app.get('/api/export/members', auth, requireAdmin, (req, res) => {
-  const rows = [['Tên', 'SĐT', 'Vai trò', 'Trạng thái', 'Công việc', 'Thiết bị', 'Len', 'Ngày đăng ký']];
+  const rows = [['Tên', 'SĐT', 'Vai trò', 'Trạng thái', 'Công việc', 'Thiết bị', 'Len', 'Tài khoản ngân hàng', 'Ngày đăng ký']];
   for (const u of db.users.filter(u => u.role === 'member')) {
-    rows.push([u.name, u.phone, u.role, u.status, (u.work || []).join(', '), u.gear || '', u.lens || '', (u.createdAt || '').slice(0, 10)]);
+    rows.push([u.name, u.phone, u.role, u.status, (u.work || []).join(', '), u.gear || '', u.lens || '', u.bank || '', (u.createdAt || '').slice(0, 10)]);
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="cocom-members.csv"');
