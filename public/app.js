@@ -49,7 +49,16 @@ function renderAuth() {
       </div>
       ${mode === 'register' ? `
       <label>Họ và tên</label>
-      <input id="f-name" placeholder="Nguyễn Văn A" autocomplete="name">` : ''}
+      <input id="f-name" placeholder="Nguyễn Văn A" autocomplete="name">
+      <label>Thiết bị sử dụng</label>
+      <select id="f-device">
+        <option value="">— Chọn thiết bị —</option>
+        <option value="iPhone">iPhone</option>
+        <option value="Android">Android</option>
+        <option value="Máy tính">Máy tính</option>
+        <option value="iPhone + Máy tính">iPhone + Máy tính</option>
+        <option value="Android + Máy tính">Android + Máy tính</option>
+      </select>` : ''}
       <label>Số điện thoại / Tài khoản</label>
       <input id="f-phone" placeholder="admin hoặc 09xx xxx xxx" inputmode="tel" autocomplete="tel">
       <label>Mật khẩu</label>
@@ -73,7 +82,8 @@ function renderAuth() {
           await boot();
         } else {
           if (!name || !phone || !pass) { toast('Nhập đủ thông tin', true); return; }
-          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass } });
+          const device = document.querySelector('#f-device') ? document.querySelector('#f-device').value : '';
+          const r = await API.req('/register', { method: 'POST', body: { name, phone, password: pass, device } });
           toast(r.message);
           mode = 'login'; draw();
         }
@@ -331,7 +341,7 @@ function memberRow(u, isPending) {
     <div class="member-row">
       <div class="avatar">${initial}</div>
       <div style="flex:1">
-        <div style="font-weight:600">${esc(u.name)}</div>
+        <div style="font-weight:600">${esc(u.name)} ${u.device ? `<span class="badge" style="font-size:10px">📱 ${esc(u.device)}</span>` : ''}</div>
         <div style="font-size:12px;color:var(--muted)">${esc(u.phone)} • ${u.status === 'pending' ? 'Chờ duyệt' : u.status === 'rejected' ? 'Bị từ chối' : u.role === 'admin' ? 'Quản trị' : 'Thành viên'}</div>
       </div>
       <button class="pill mini" data-act="approve" data-id="${u.id}" style="display:${isPending ? '' : 'none'}">✓ Duyệt</button>
