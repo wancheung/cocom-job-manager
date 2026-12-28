@@ -140,6 +140,7 @@ function renderMain() {
         <div class="sub">COCOM</div>
       </div>
       <div class="spacer"></div>
+      <button class="btn" id="btn-notif" title="Thông báo">🔔</button>
       <button class="btn" id="btn-me">${esc(API.user.name)} ${isAdmin ? '👑' : ''}</button>
     </div>
     <div id="stats-bar"></div>
@@ -152,6 +153,7 @@ function renderMain() {
       <button data-nav="mine"><span class="ico">👤</span>Cá nhân</button>
     </nav>`;
   $('#btn-me').onclick = () => { state.tab = 'mine'; renderTab(); };
+  $('#btn-notif').onclick = toggleNotifications;
   $('#fab').onclick = () => showJobModal(null);
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.onclick = () => {
@@ -198,56 +200,99 @@ function renderFilters(show = true) {
 }
 
 /* ================= JOBS ================= */
+function myCrewEntry(job) {
+  return (job.crew || []).find(c => c.userId === API.user.id);
+}
+
 function renderJobs() {
   let list = state.jobs;
   if (state.filter !== 'all') list = list.filter(j => j.status === state.filter);
   if (state.search) {
     const q = state.search.toLowerCase();
-    list = list.filter(j => (j.title || '').toLowerCase().includes(q) || (j.assigneeName || '').toLowerCase().includes(q));
+    list = list.filter(j => (j.title || '').toLowerCase().includes(q) || (j.customer || '').toLowerCase().includes(q) || (j.code || '').toLowerCase().includes(q));
   }
   const isAdmin = API.user.role === 'admin';
   $('#view').innerHTML = `
     <div class="job-list">
       ${list.length === 0 ? '<div class="empty">Không có công việc nào trong mục này.</div>' : ''}
-      ${list.map(j => `
+      ${list.map(j => {
+        const mine = myCrewEntry(j);
+        const crewCount = (j.crew || []).length;
+        return `
         <div class="job-card" data-id="${j.id}">
-          <div class="title">${esc(j.title)}</div>
-          <div class="meta">${j.description ? esc(j.description) + '<br>' : ''}👤 ${j.assigneeName ? esc(j.assigneeName) : 'Chưa giao'} ${j.dueDate ? '• 📅 ' + esc(j.dueDate) : ''}</div>
-          <div class="row2">
+          <div class="row2" style="margin-top:0">
+            <span class="badge code">${esc(j.code || '')}</span>
             <span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
-            ${j.budget ? `<span class="badge money">${money(j.budget)}</span>` : ''}
+            ${j.dueDate ? `<span class="badge" style="margin-left:auto;color:var(--gold)">📅 ${esc(j.dueDate)}</span>` : ''}
           </div>
-        </div>`).join('')}
+          <div class="title" style="margin-top:8px">${esc(j.title)}</div>
+          <div class="meta">${j.customer ? 'Khách: <b>' + esc(j.customer) + '</b> • ' : ''}${mine && mine.role ? 'Vai trò của bạn: <b>' + esc(mine.role) + '</b>' : (isAdmin ? crewCount + ' người trong ekip' : '')}</div>
+          ${mine ? `
+          <div class="progress-row">
+            <div class="prog"><span class="dot ${mine.copyDone ? 'ok' : ''}"></span>Chép/Tải file: <b>${mine.copyDone ? 'Xong' : 'Chưa'}</b></div>
+            <div class="prog"><span class="dot ${mine.editDone ? 'ok' : ''}"></span>Dựng: <b>${mine.editDone ? 'Xong' : 'Chưa'}</b></div>
+            ${isAdmin ? `<div class="prog"><span class="dot ${mine.paid ? 'ok' : ''}"></span>Đã trả: <b>${mine.paid ? 'Rồi' : 'Chưa'}</b></div>` : `<div class="prog">💰 Cát-xé: <b>${money(mine.fee)}</b></div>`}
+          </div>` : ''}
+          ${crewCount ? `<div class="meta" style="margin-top:6px">👥 Ekip: ${(j.crew || []).slice(0, 3).map(c => esc(c.name)).join(', ')}${crewCount > 3 ? ' +' + (crewCount - 3) : ''}</div>` : ''}
+        </div>`;
+      }).join('')}
     </div>`;
   $('#view').querySelectorAll('.job-card').forEach(c => {
     c.onclick = () => showJobDetail(state.jobs.find(j => j.id === Number(c.dataset.id)));
   });
 }
 
-/* Member (and admin) tap a job: quick status update */
+/* Job detail: member sees own progress; admin sees full editor */
 function showJobDetail(job) {
   if (!job) return;
-  const isMine = API.user.role === 'admin' || job.assigneeId === API.user.id;
-  if (!isMine) return toast('Bạn không được giao job này', true);
-  if (API.user.role === 'admin') return showJobModal(job); // admin sửa toàn bộ
+  const isAdmin = API.user.role === 'admin';
+  const mine = myCrewEntry(job);
+  if (!isAdmin && !mine) return toast('Bạn không có trong ekip job này', true);
+  if (isAdmin) return showJobModal(job);
 
   const back = document.createElement('div');
   back.className = 'modal-back';
+  const others = (job.crew || []).filter(c => c.userId !== API.user.id);
   back.innerHTML = `
     <div class="modal">
+      <div class="row2" style="margin:0 0 6px">
+        <span class="badge code">${esc(job.code || '')}</span>
+        <span class="badge ${job.status}">${STATUS_LABEL[job.status]}</span>
+      </div>
       <h3>${esc(job.title)}</h3>
+      ${job.customer ? `<p style="color:var(--muted);font-size:13px">Khách: <b style="color:var(--text)">${esc(job.customer)}</b></p>` : ''}
       ${job.description ? `<p style="color:var(--muted);font-size:13.5px;margin:6px 0;white-space:pre-wrap">${esc(job.description)}</p>` : ''}
       <div class="row2" style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">
-        <span class="badge ${job.status}">${STATUS_LABEL[job.status]}</span>
-        ${job.budget ? `<span class="badge money">${money(job.budget)}</span>` : ''}
-        ${job.dueDate ? `<span class="badge">📅 ${esc(job.dueDate)}</span>` : ''}
+        ${job.dueDate ? `<span class="badge">📅 Hạn: ${esc(job.dueDate)}</span>` : ''}
+        <span class="badge money">💰 Cát-xé của bạn: ${money(mine.fee)}</span>
+        <span class="badge">${mine.paid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán'}</span>
       </div>
-      <label>Cập nhật trạng thái</label>
+
+      <label>Tiến độ của bạn</label>
+      <div class="chk-group">
+        <label class="chk"><input type="checkbox" id="d-copy" ${mine.copyDone ? 'checked' : ''}> Chép / Tải file</label>
+        <label class="chk"><input type="checkbox" id="d-edit" ${mine.editDone ? 'checked' : ''}> Dựng phim</label>
+      </div>
+
+      <label>Trạng thái job</label>
       <select id="d-status">
         ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job.status === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
+
+      ${others.length ? `<label>Ekip làm chung (${others.length})</label>
+      ${others.map(c => `
+        <div class="member-row" style="padding:8px 10px;margin-bottom:6px">
+          <div class="avatar" style="width:30px;height:30px;font-size:13px">${esc(c.name.charAt(0))}</div>
+          <div style="flex:1">
+            <div style="font-weight:600;font-size:13.5px">${esc(c.name)}</div>
+            <div style="font-size:11.5px;color:var(--muted)">${c.role ? esc(c.role) + ' • ' : ''}${esc(c.phone)}</div>
+          </div>
+        </div>`).join('')}` : ''}
+
       <div style="height:14px"></div>
-      <button class="btn primary block" id="d-save">Lưu trạng thái</button>
+      <button class="btn primary block" id="d-save">Cập nhật tiến độ</button>
+      <div style="height:8px"></div>
+      <button class="btn green block" id="d-cal">📅 + Thêm vào Lịch</button>
       <div style="height:8px"></div>
       <button class="btn block" id="d-close">Đóng</button>
     </div>`;
@@ -255,69 +300,116 @@ function showJobDetail(job) {
   back.querySelector('#d-close').onclick = () => back.remove();
   back.querySelector('#d-save').onclick = async () => {
     try {
-      await API.req(`/jobs/${job.id}/status`, { method: 'POST', body: { status: back.querySelector('#d-status').value } });
+      await API.req(`/jobs/${job.id}/progress`, { method: 'POST', body: {
+        copyDone: back.querySelector('#d-copy').checked,
+        editDone: back.querySelector('#d-edit').checked,
+        status: back.querySelector('#d-status').value
+      }});
       back.remove();
       await Promise.all([loadJobs(), loadStats()]);
-      toast('Đã cập nhật');
+      toast('Đã cập nhật tiến độ');
     } catch (e) { toast(e.message, true); }
   };
+  back.querySelector('#d-cal').onclick = () => addToCalendar(job);
+}
+
+/* Add to Google Calendar / ICS */
+function addToCalendar(job) {
+  const d = job.dueDate || new Date().toISOString().slice(0, 10);
+  const start = d.replace(/-/g, '');
+  const end = d.replace(/-/g, '');
+  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('[COCOM] ' + job.title)}&dates=${start}/${end}&details=${encodeURIComponent((job.customer ? 'Khách: ' + job.customer + '\n' : '') + (job.description || ''))}`;
+  window.open(gcal, '_blank');
 }
 
 function showJobModal(job) {
   if (API.user.role !== 'admin') return toast('Chỉ quản trị được tạo/sửa job', true);
   const users = state.users.filter(u => u.status === 'approved');
   const isNew = !job;
+  const crew = job ? (job.crew || []) : [];
+  let crewRows = crew.map(c => ({ userId: c.userId, role: c.role || '', fee: c.fee || 0 }));
+  function crewTableHtml() {
+    return crewRows.map((r, i) => `
+      <div class="crew-row" data-i="${i}">
+        <select class="cr-user">
+          <option value="">— Người —</option>
+          ${users.map(u => `<option value="${u.id}" ${r.userId === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+        </select>
+        <input class="cr-role" placeholder="Vai trò" value="${esc(r.role)}">
+        <input class="cr-fee" type="number" placeholder="Cát-xé" value="${r.fee || ''}" inputmode="numeric">
+        <button class="cr-del" title="Xóa">✕</button>
+      </div>`).join('');
+  }
   const back = document.createElement('div');
   back.className = 'modal-back';
   back.innerHTML = `
     <div class="modal">
       <h3>${isNew ? 'Tạo job mới' : 'Sửa job'}</h3>
       <label>Tên công việc</label>
-      <input id="m-title" value="${esc(job?.title || '')}" placeholder="VD: Dựng video recap dự án X">
+      <input id="m-title" value="${esc(job?.title || '')}" placeholder="VD: Quay sự kiện khai trương">
+      <label>Tên khách hàng</label>
+      <input id="m-customer" value="${esc(job?.customer || '')}" placeholder="VD: Cà phê Mưa">
       <label>Mô tả / link file</label>
       <textarea id="m-desc" rows="3" placeholder="Link footage, yêu cầu...">${esc(job?.description || '')}</textarea>
-      <label>Giao cho</label>
-      <select id="m-assignee">
-        <option value="">— Chưa giao —</option>
-        ${users.map(u => `<option value="${u.id}" ${job?.assigneeId === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
-      </select>
       <label>Hạn chót</label>
       <input id="m-due" type="date" value="${esc(job?.dueDate || '')}">
-      <label>Ngân sách (đ)</label>
-      <input id="m-budget" type="number" inputmode="numeric" value="${job?.budget || ''}" placeholder="0">
-      <label>Trạng thái</label>
+      <label>Ekip làm chung (người + vai trò + cát-xé)</label>
+      <div id="m-crew">${crewTableHtml()}</div>
+      <button class="btn block" id="m-add-crew" style="margin-top:6px">+ Thêm người vào ekip</button>
+      <label>Trạng thái job</label>
       <select id="m-status">
         ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
       <div style="height:14px"></div>
-      <button class="btn primary block" id="m-save">${isNew ? 'Tạo job' : 'Lưu thay đổi'}</button>
+      <button class="btn primary block" id="m-save">${isNew ? 'Tạo job (gửi thông báo cho ekip)' : 'Lưu thay đổi'}</button>
       <div style="height:8px"></div>
       ${!isNew ? '<button class="btn danger block" id="m-del">Xóa job</button><div style="height:8px"></div>' : ''}
       <button class="btn block" id="m-close">Đóng</button>
     </div>`;
   document.body.appendChild(back);
+  const crewBox = back.querySelector('#m-crew');
+  function bindCrewRow(row) {
+    row.querySelector('.cr-del').onclick = () => { row.remove(); };
+  }
+  crewBox.querySelectorAll('.crew-row').forEach(bindCrewRow);
+  back.querySelector('#m-add-crew').onclick = () => {
+    crewRows.push({ userId: '', role: '', fee: 0 });
+    const div = document.createElement('div');
+    div.className = 'crew-row';
+    div.innerHTML = `
+      <select class="cr-user"><option value="">— Người —</option>${users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+      <input class="cr-role" placeholder="Vai trò">
+      <input class="cr-fee" type="number" placeholder="Cát-xé" inputmode="numeric">
+      <button class="cr-del">✕</button>`;
+    crewBox.appendChild(div);
+    bindCrewRow(div);
+  };
   back.querySelector('#m-close').onclick = () => back.remove();
   back.querySelector('#m-save').onclick = async () => {
+    const rows = Array.from(crewBox.querySelectorAll('.crew-row'));
+    const crewOut = rows.map(r => ({
+      userId: Number(r.querySelector('.cr-user').value) || null,
+      role: r.querySelector('.cr-role').value.trim(),
+      fee: Number(r.querySelector('.cr-fee').value) || 0
+    })).filter(r => r.userId);
     const body = {
       title: back.querySelector('#m-title').value.trim(),
+      customer: back.querySelector('#m-customer').value.trim(),
       description: back.querySelector('#m-desc').value.trim(),
-      assigneeId: back.querySelector('#m-assignee').value || null,
       dueDate: back.querySelector('#m-due').value || null,
-      budget: Number(back.querySelector('#m-budget').value) || 0,
+      crew: crewOut,
       status: back.querySelector('#m-status').value
     };
     if (!body.title) return toast('Nhập tên công việc', true);
     try {
       if (isNew) await API.req('/jobs', { method: 'POST', body });
       else {
-        await API.req(`/jobs/${job.id}/assign`, { method: 'POST', body: { assigneeId: body.assigneeId } });
+        await API.req(`/jobs/${job.id}/edit`, { method: 'POST', body });
         await API.req(`/jobs/${job.id}/status`, { method: 'POST', body: { status: body.status } });
-        // NOTE: title/desc/due/budget updates handled below via /jobs/:id/edit
-        await API.req(`/jobs/${job.id}/edit`, { method: 'POST', body: { title: body.title, description: body.description, dueDate: body.dueDate, budget: body.budget } });
       }
       back.remove();
       await Promise.all([loadJobs(), loadStats()]);
-      toast(isNew ? 'Đã tạo job' : 'Đã lưu');
+      toast(isNew ? 'Đã tạo job và thông báo ekip' : 'Đã lưu');
     } catch (e) { toast(e.message, true); }
   };
   if (!isNew) back.querySelector('#m-del').onclick = async () => {
@@ -434,12 +526,61 @@ function renderMeTab() {
   };
 }
 
+/* ================= NOTIFICATIONS (Web Push) ================= */
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+
+async function toggleNotifications() {
+  const btn = $('#btn-notif');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return toast('Thiết bị này không hỗ trợ thông báo đẩy', true);
+  }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    // already on -> turn off
+    await sub.unsubscribe();
+    try { await API.req('/push/unsubscribe', { method: 'POST', body: { subscription: sub.toJSON() } }); } catch (e) {}
+    btn.textContent = '🔔';
+    btn.style.color = '';
+    toast('Đã TẮT thông báo');
+  } else {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return toast('Bạn chưa cho phép thông báo', true);
+    const { publicKey } = await API.req('/push/public-key');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
+    await API.req('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+    btn.textContent = '🔔';
+    btn.style.color = 'var(--green)';
+    toast('Đã BẬT thông báo — job mới sẽ báo ngay');
+  }
+}
+
+async function refreshNotifBtn() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    const btn = $('#btn-notif');
+    if (!btn) return;
+    if (sub) { btn.textContent = '🔔'; btn.style.color = 'var(--green)'; }
+    else { btn.textContent = '🔕'; btn.style.color = 'var(--muted)'; }
+  } catch (e) {}
+}
+
 /* ================= STARTUP ================= */
 (async () => {
   if (API.token) {
     try {
       API.user = (await API.req('/me')).user;
       await boot();
+      refreshNotifBtn();
     } catch (e) { renderAuth(); }
   } else renderAuth();
 })();

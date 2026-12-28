@@ -187,3 +187,21 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px
 }
 .chk input { width: auto; accent-color: var(--accent); margin: 0; }
 .chk:has(input:checked) { border-color: var(--accent); background: rgba(224, 68, 110, .15); }
+
+/* ---------- Job cards ---------- */
+.badge.code { background: #3d2410; color: var(--gold); font-family: ui-monospace, monospace; }
+.progress-row {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-top: 9px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 10px;
+}
+.prog { font-size: 12px; color: var(--muted); }
+.prog b { color: var(--text); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 4px; }
+.dot.ok { background: var(--green); }
+
+/* ---------- Crew editor (admin modal) ---------- */
+.crew-row { display: grid; grid-template-columns: 1.2fr 1fr 90px 30px; gap: 6px; margin-bottom: 6px; align-items: center; }
+.crew-row select, .crew-row input { padding: 8px 8px; font-size: 13px; }
+.cr-del { background: none; border: none; color: var(--red); font-size: 15px; padding: 4px; }
+.paid-toggle { margin: 4px 0; }

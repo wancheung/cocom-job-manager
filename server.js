@@ -1,17 +1,19 @@
-// NTV Job Manager - Backend API
+// COCOM Job Manager - Backend API
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const webpush = require('web-push');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'db.json');
+const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ---------- Data store ----------
-let db = { users: [], jobs: [], nextJobId: 1, settings: { payoutNote: '' } };
+let db = { users: [], jobs: [], nextJobId: 1 };
 
 function loadDb() {
   try {
@@ -20,7 +22,6 @@ function loadDb() {
       if (!db.users) db.users = [];
       if (!db.jobs) db.jobs = [];
       if (!db.nextJobId) db.nextJobId = db.jobs.length + 1;
-      if (!db.settings) db.settings = { payoutNote: '' };
     }
   } catch (e) { console.error('Load db error', e); }
 }
@@ -29,26 +30,56 @@ function saveDb() {
 }
 loadDb();
 
-// Seed admin account (only if no users exist)
+// Migrate old-format jobs (assigneeId) -> crew format
+for (const j of db.jobs) {
+  if (!Array.isArray(j.crew)) {
+    j.crew = j.assigneeId ? [{ userId: j.assigneeId, role: '', fee: j.budget || 0, paid: false, copyDone: false, editDone: false }] : [];
+    delete j.assigneeId;
+    j.customer = j.customer || '';
+  }
+}
+
+// Seed admin
 if (db.users.length === 0) {
   db.users.push({
-    id: 1,
-    name: 'Trần Văn Chương',
-    phone: 'admin',
-    password: 'admin123',
-    role: 'admin',
-    status: 'approved',
-    createdAt: new Date().toISOString()
+    id: 1, name: 'Trần Văn Chương', phone: 'admin', password: 'admin123',
+    role: 'admin', status: 'approved', createdAt: new Date().toISOString(),
+    work: [], gear: '', lens: '', pushSubs: []
   });
   saveDb();
-  console.log('Seeded default admin: phone=admin / password=admin123');
+}
+
+// ---------- Web Push (VAPID) ----------
+let vapid = null;
+if (fs.existsSync(VAPID_FILE)) {
+  try { vapid = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8')); } catch (e) { vapid = null; }
+}
+if (!vapid) {
+  vapid = webpush.generateVAPIDKeys();
+  fs.writeFileSync(VAPID_FILE, JSON.stringify(vapid, null, 2));
+  console.log('Generated new VAPID keys');
+}
+webpush.setVapidDetails('mailto:cocom-job-manager@example.com', vapid.publicKey, vapid.privateKey);
+
+function pushToUser(userId, title, body) {
+  const u = db.users.find(x => x.id === userId);
+  if (!u || !Array.isArray(u.pushSubs) || u.pushSubs.length === 0) return;
+  const payload = JSON.stringify({ title, body });
+  u.pushSubs = u.pushSubs.filter(sub => {
+    webpush.sendNotification(sub, payload).catch(err => {
+      if (err.statusCode === 404 || err.statusCode === 410) return false; // dead sub -> drop
+      console.error('Push error', err.statusCode, err.message);
+      return true;
+    });
+    return true;
+  });
+  saveDb();
 }
 
 // ---------- Middleware ----------
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '2mb' }));
 
-// Simple token auth: token = userId (signed loosely) kept in memory map
-const tokens = {}; // token -> userId
+const tokens = {};
 function makeToken(userId) {
   const t = 'tk_' + userId + '_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   tokens[t] = userId;
@@ -81,8 +112,9 @@ app.post('/api/register', (req, res) => {
     gear: gear || '',
     lens: lens || '',
     role: 'member',
-    status: 'pending', // admin must approve
-    createdAt: new Date().toISOString()
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    pushSubs: []
   };
   db.users.push(user);
   saveDb();
@@ -100,7 +132,7 @@ app.post('/api/login', (req, res) => {
 });
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, device: u.device || '', work: u.work || [], gear: u.gear || '', lens: u.lens || '' };
+  return { id: u.id, name: u.name, phone: u.phone, role: u.role, status: u.status, work: u.work || [], gear: u.gear || '', lens: u.lens || '' };
 }
 
 app.get('/api/me', auth, (req, res) => {
@@ -125,97 +157,156 @@ app.post('/api/users/:id/reject', auth, requireAdmin, (req, res) => {
   saveDb();
   res.json({ ok: true });
 });
-app.post('/api/users/:id/delete', auth, requireAdmin, (req, res) => {
-  if (Number(req.params.id) === req.user.id) return res.status(400).json({ error: 'Không thể xóa chính mình' });
-  db.users = db.users.filter(x => x.id !== Number(req.params.id));
-  saveDb();
+
+// ---------- Push notifications ----------
+app.get('/api/push/public-key', (req, res) => {
+  res.json({ publicKey: vapid.publicKey });
+});
+app.post('/api/push/subscribe', auth, (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (!sub || !sub.endpoint) return res.status(400).json({ error: 'Invalid subscription' });
+  if (!Array.isArray(req.user.pushSubs)) req.user.pushSubs = [];
+  if (!req.user.pushSubs.some(s => s.endpoint === sub.endpoint)) {
+    req.user.pushSubs.push(sub);
+    saveDb();
+  }
+  res.json({ ok: true });
+});
+app.post('/api/push/unsubscribe', auth, (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (sub && Array.isArray(req.user.pushSubs)) {
+    req.user.pushSubs = req.user.pushSubs.filter(s => s.endpoint !== sub.endpoint);
+    saveDb();
+  }
   res.json({ ok: true });
 });
 
 // ---------- Jobs ----------
+const STATUSES = ['todo', 'doing', 'done', 'awaiting_payment'];
+
+function crewView(crew) {
+  return (crew || []).map(c => {
+    const u = db.users.find(x => x.id === c.userId);
+    return { ...c, name: u ? u.name : '(đã xóa)', phone: u ? u.phone : '' };
+  });
+}
 function jobView(j) {
-  const assignee = db.users.find(u => u.id === j.assigneeId);
-  return { ...j, assigneeName: assignee ? assignee.name : null };
+  return { ...j, crew: crewView(j.crew), code: j.code || ('JOB-' + String(j.id).padStart(3, '0')) };
 }
 
 app.get('/api/jobs', auth, (req, res) => {
   let jobs = db.jobs;
-  if (req.user.role !== 'admin') jobs = jobs.filter(j => j.assigneeId === req.user.id);
+  if (req.user.role !== 'admin') jobs = jobs.filter(j => (j.crew || []).some(c => c.userId === req.user.id));
   res.json(jobs.map(jobView));
 });
 
+function parseCrew(crew) {
+  if (!Array.isArray(crew)) return [];
+  return crew.filter(c => c.userId).map(c => ({
+    userId: Number(c.userId),
+    role: String(c.role || ''),
+    fee: Number(c.fee) || 0,
+    paid: false,
+    copyDone: false,
+    editDone: false
+  }));
+}
+
 app.post('/api/jobs', auth, requireAdmin, (req, res) => {
-  const { title, description, assigneeId, dueDate, budget } = req.body || {};
+  const { title, customer, description, dueDate, crew } = req.body || {};
   if (!title) return res.status(400).json({ error: 'Thiếu tên công việc' });
+  const id = db.nextJobId++;
   const job = {
-    id: db.nextJobId++,
-    title, description: description || '',
-    assigneeId: assigneeId ? Number(assigneeId) : null,
+    id,
+    code: 'JOB-' + String(id).padStart(3, '0'),
+    title, customer: customer || '', description: description || '',
     dueDate: dueDate || null,
-    budget: budget ? Number(budget) : 0,
-    status: 'todo',          // todo | doing | done | awaiting_payment
+    status: 'todo',
+    crew: parseCrew(crew),
     createdAt: new Date().toISOString(),
     history: [{ at: new Date().toISOString(), by: req.user.name, action: 'Tạo công việc' }]
   };
   db.jobs.push(job);
   saveDb();
-  res.json({ ok: true, job: jobView(job) });
-});
-
-app.post('/api/jobs/:id/status', auth, (req, res) => {
-  const job = db.jobs.find(j => j.id === Number(req.params.id));
-  if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
-  const { status } = req.body || {};
-  const allowed = ['todo', 'doing', 'done', 'awaiting_payment'];
-  if (!allowed.includes(status)) return res.status(400).json({ error: 'Trạng thái không hợp lệ' });
-  if (req.user.role !== 'admin' && job.assigneeId !== req.user.id) {
-    return res.status(403).json({ error: 'Bạn không có quyền với công việc này' });
+  // Notify crew members
+  for (const c of job.crew) {
+    if (c.userId !== req.user.id) {
+      pushToUser(c.userId, 'Job mới từ COCOM: ' + job.code, job.title + (c.role ? ' • Vai trò: ' + c.role : ''));
+    }
   }
-  job.status = status;
-  job.history.push({ at: new Date().toISOString(), by: req.user.name, action: 'Đổi trạng thái → ' + status });
-  saveDb();
   res.json({ ok: true, job: jobView(job) });
-});
-
-app.post('/api/jobs/:id/assign', auth, requireAdmin, (req, res) => {
-  const job = db.jobs.find(j => j.id === Number(req.params.id));
-  if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
-  const { assigneeId } = req.body || {};
-  job.assigneeId = assigneeId ? Number(assigneeId) : null;
-  const a = db.users.find(u => u.id === job.assigneeId);
-  job.history.push({ at: new Date().toISOString(), by: req.user.name, action: 'Giao cho ' + (a ? a.name : '(chưa giao)') });
-  saveDb();
-  res.json({ ok: true, job: jobView(job) });
-});
-
-// Change my own password
-app.post('/api/me/password', auth, (req, res) => {
-  const { oldPassword, newPassword } = req.body || {};
-  if (req.user.password !== oldPassword) return res.status(400).json({ error: 'Mật khẩu hiện tại không đúng' });
-  if (!newPassword || String(newPassword).length < 4) return res.status(400).json({ error: 'Mật khẩu mới phải từ 4 ký tự trở lên' });
-  req.user.password = newPassword;
-  saveDb();
-  res.json({ ok: true });
-});
-
-// Update my own name
-app.post('/api/me/profile', auth, (req, res) => {
-  const { name } = req.body || {};
-  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Tên không được để trống' });
-  req.user.name = String(name).trim();
-  saveDb();
-  res.json({ ok: true, user: publicUser(req.user) });
 });
 
 app.post('/api/jobs/:id/edit', auth, requireAdmin, (req, res) => {
   const job = db.jobs.find(j => j.id === Number(req.params.id));
   if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
-  const { title, description, dueDate, budget } = req.body || {};
+  const { title, customer, description, dueDate, crew, paidMap } = req.body || {};
   if (title !== undefined) job.title = title;
+  if (customer !== undefined) job.customer = customer;
   if (description !== undefined) job.description = description;
   if (dueDate !== undefined) job.dueDate = dueDate;
-  if (budget !== undefined) job.budget = Number(budget) || 0;
+  let newCrew = null;
+  if (crew !== undefined) {
+    const prev = job.crew || [];
+    newCrew = parseCrew(crew);
+    // preserve progress/paid state of members that stay
+    job.crew = newCrew.map(c => {
+      const old = prev.find(p => p.userId === c.userId);
+      return old ? { ...c, paid: old.paid, copyDone: old.copyDone, editDone: old.editDone } : c;
+    });
+    // notify newly added members
+    for (const c of job.crew) {
+      if (!prev.some(p => p.userId === c.userId) && c.userId !== req.user.id) {
+        pushToUser(c.userId, 'Bạn được thêm vào job ' + (job.code || ''), job.title);
+      }
+    }
+  }
+  if (paidMap) {
+    for (const c of job.crew) {
+      if (paidMap[c.userId] !== undefined) c.paid = !!paidMap[c.userId];
+    }
+  }
   saveDb();
+  res.json({ ok: true, job: jobView(job) });
+});
+
+// toggle own or (admin: any) progress flags
+app.post('/api/jobs/:id/progress', auth, (req, res) => {
+  const job = db.jobs.find(j => j.id === Number(req.params.id));
+  if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
+  const { userId, copyDone, editDone, status } = req.body || {};
+  const targetUserId = req.user.role === 'admin' && userId ? Number(userId) : req.user.id;
+  const c = (job.crew || []).find(x => x.userId === targetUserId);
+  if (!c && req.user.role !== 'admin') return res.status(403).json({ error: 'Bạn không có trong ekip job này' });
+  if (c) {
+    if (copyDone !== undefined) c.copyDone = !!copyDone;
+    if (editDone !== undefined) c.editDone = !!editDone;
+  }
+  if (status !== undefined) {
+    if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Trạng thái không hợp lệ' });
+    job.status = status;
+  }
+  job.history.push({ at: new Date().toISOString(), by: req.user.name, action: 'Cập nhật tiến độ' });
+  saveDb();
+  if (req.user.role !== 'admin') {
+    pushToUser(1, 'Cập nhật tiến độ: ' + job.code, req.user.name + ' vừa cập nhật "' + job.title + '"');
+  }
+  res.json({ ok: true, job: jobView(job) });
+});
+
+// member set own status quickly (kept for compat)
+app.post('/api/jobs/:id/status', auth, (req, res) => {
+  const job = db.jobs.find(j => j.id === Number(req.params.id));
+  if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
+  const { status } = req.body || {};
+  if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Trạng thái không hợp lệ' });
+  if (req.user.role !== 'admin' && !(job.crew || []).some(c => c.userId === req.user.id)) {
+    return res.status(403).json({ error: 'Bạn không có quyền với job này' });
+  }
+  job.status = status;
+  job.history.push({ at: new Date().toISOString(), by: req.user.name, action: 'Đổi trạng thái → ' + status });
+  saveDb();
+  if (req.user.role !== 'admin') pushToUser(1, 'Job ' + (job.code || '') + ' chuyển trạng thái', req.user.name + ': ' + job.title);
   res.json({ ok: true, job: jobView(job) });
 });
 
@@ -227,29 +318,31 @@ app.post('/api/jobs/:id/delete', auth, requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-// Stats for admin dashboard
+// ---------- Stats ----------
+function feeSum2(jobs, jobPred, crewPred) {
+  let s = 0;
+  for (const j of jobs) {
+    if (!jobPred(j)) continue;
+    for (const c of (j.crew || [])) {
+      if (crewPred(c)) s += (c.fee || 0);
+    }
+  }
+  return s;
+}
+
 app.get('/api/stats', auth, (req, res) => {
-  const myJobs = req.user.role === 'admin' ? db.jobs : db.jobs.filter(j => j.assigneeId === req.user.id);
-  const totalBudget = jobs => jobs.reduce((s, j) => s + (j.budget || 0), 0);
+  let myJobs = db.jobs;
+  if (req.user.role !== 'admin') myJobs = db.jobs.filter(j => (j.crew || []).some(c => c.userId === req.user.id));
+  const jobsDone = myJobs.filter(j => j.status === 'done' || j.status === 'awaiting_payment');
   res.json({
     todo: myJobs.filter(j => j.status === 'todo').length,
     doing: myJobs.filter(j => j.status === 'doing').length,
     done: myJobs.filter(j => j.status === 'done').length,
     awaiting: myJobs.filter(j => j.status === 'awaiting_payment').length,
     pendingUsers: db.users.filter(u => u.status === 'pending' && u.role === 'member').length,
-    totalPayout: totalBudget(myJobs.filter(j => j.status === 'done' || j.status === 'awaiting_payment'))
+    received: feeSum2(jobsDone, () => true, c => c.paid),
+    unpaid: feeSum2(jobsDone, () => true, c => !c.paid)
   });
-});
-
-// Dev helper: save PWA icons from base64 data URLs (used once during branding setup)
-app.post('/api-dev/save-icon', (req, res) => {
-  const { name, data } = req.body || {};
-  if (!name || !data || !/^[\w.-]+\.png$/.test(name) || !data.startsWith('data:image/png;base64,')) {
-    return res.status(400).json({ error: 'Invalid' });
-  }
-  const b64 = data.slice('data:image/png;base64,'.length);
-  fs.writeFileSync(path.join(__dirname, 'public', 'icons', name), Buffer.from(b64, 'base64'));
-  res.json({ ok: true });
 });
 
 // ---------- Static / PWA ----------
@@ -259,4 +352,4 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => console.log(`NTV Job Manager running on http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`COCOM Job Manager running on http://localhost:${PORT}`));
