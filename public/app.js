@@ -561,7 +561,7 @@ function memberRow(u, isPending) {
   ].flat().filter(Boolean);
   return `
   <div style="padding:0 16px">
-    <div class="member-row">
+    <div class="member-row" data-profile="${u.id}" style="cursor:pointer">
       <div class="avatar">${initial}</div>
       <div style="flex:1">
         <div style="font-weight:600">${esc(u.name)}</div>
@@ -593,6 +593,128 @@ document.addEventListener('click', async e => {
     } catch (err) { toast(err.message, true); }
   }
 });
+
+// Tap a member row -> open profile (unless a button inside was tapped)
+document.addEventListener('click', e => {
+  const row = e.target.closest('[data-profile]');
+  if (!row) return;
+  if (e.target.closest('[data-act]')) return; // a Duyệt/Xóa button
+  showMemberProfile(Number(row.dataset.profile));
+});
+
+/* ================= MEMBER PROFILE (admin view) ================= */
+const BANK_CODES = {
+  'vietcombank': 'VCB', 'vcb': 'VCB', 'ngan hang ngoai thuong': 'VCB',
+  'mb': 'MB', 'mb bank': 'MB', 'mbbank': 'MB', 'ngan hang quan doi': 'MB',
+  'techcombank': 'TCB', 'tcb': 'TCB',
+  'bidv': 'BIDV', 'ngan hang dau tu': 'BIDV',
+  'vietinbank': 'CTG', 'ctg': 'CTG',
+  'agribank': 'AGB', 'agb': 'AGB',
+  'acb': 'ACB',
+  'vpbank': 'VPB', 'vp': 'VPB',
+  'tpbank': 'TPB', 'tp': 'TPB',
+  'sacombank': 'SCB', 'scb': 'SCB',
+  'vietabank': 'VAB',
+  'shb': 'SHB',
+  'hdbank': 'HDB', 'hdb': 'HDB',
+  'ocb': 'OCB',
+  'seabank': 'SEAB', 'sea': 'SEAB',
+  'msb': 'MSB', 'ngan hang hang hai': 'MSB',
+  'bacabank': 'BABA', 'baca': 'BABA',
+  'lpbank': 'LPB', 'lp': 'LPB',
+  'cake': 'CAKE', 'cake by vpbank': 'CAKE',
+  'timo': 'TIMO',
+  'timmex': 'TIMEX',
+  'vietbank': 'VIETBANK',
+  'pvcombank': 'PVCB',
+  'abbank': 'ABB',
+  'navibank': 'NVB',
+  'saigonbank': 'SGB',
+  'dongabank': 'DONGA', 'dong a': 'DONGA',
+  'eximbank': 'EIB', 'exim': 'EIB',
+  'hsbc': 'HSBC',
+  'shinhan': 'SHB',
+  'woori': 'WNR', 'woori bank': 'WNR'
+};
+
+/* Parse "MB Bank - 0901234567 - NGUYEN MINH TUAN" -> {code, acc, name} */
+function parseBank(str) {
+  if (!str) return null;
+  const parts = str.split(/[-–]/).map(p => p.trim()).filter(Boolean);
+  let bankPart = '', acc = '', holder = '';
+  const all = str;
+  const accMatch = all.match(/(\d[\d\s-]{7,20}\d)/);
+  if (accMatch) acc = accMatch[1].replace(/[\s-]/g, '');
+  if (parts.length >= 2) {
+    bankPart = parts[0];
+    holder = parts.length >= 3 ? parts[parts.length - 1] : '';
+  } else if (parts.length === 1) {
+    // Only one segment: maybe "MB Bank 0901234567"
+    const withoutAcc = acc ? bankPart.replace(acc, '').trim() : bankPart;
+    bankPart = parts[0].replace(/[\d\s-]+$/, '').trim();
+    holder = acc ? (parts[0].includes(holder) ? holder : '') : '';
+  }
+  if (!acc) return null;
+  const bankLower = bankPart.toLowerCase();
+  let code = null;
+  for (const key of Object.keys(BANK_CODES)) {
+    if (bankLower.includes(key)) { code = BANK_CODES[key]; break; }
+  }
+  return { code, acc, holder, raw: str };
+}
+
+/* VietQR image: free, no account needed. Quick link via img.vietqr.io */
+function vietQrUrl(parsed, holder) {
+  const bank = parsed.code || 'MB'; // fallback
+  const name = encodeURIComponent(parsed.holder || holder || '');
+  return `https://img.vietqr.io/image/${bank}-${parsed.acc}-compact2.png?amount=0&addInfo=${encodeURIComponent('Thanh toan cat-xe COCOM')}&accountName=${name}`;
+}
+
+function showMemberProfile(userId) {
+  const u = state.users.find(x => x.id === userId);
+  if (!u) return;
+  const parsed = parseBank(u.bank);
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="modal">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <div class="avatar">${esc(u.name.charAt(0).toUpperCase())}</div>
+        <div>
+          <div style="font-weight:700;font-size:16px">${esc(u.name)}</div>
+          <div style="font-size:12.5px;color:var(--muted)">${esc(u.phone)} • ${u.status === 'pending' ? 'Chờ duyệt' : u.status === 'rejected' ? 'Bị từ chối' : 'Đã duyệt'}</div>
+        </div>
+      </div>
+      ${(u.work || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">${u.work.map(w => `<span class="badge" style="font-size:11px">💼 ${esc(w)}</span>`).join('')}</div>` : ''}
+      ${u.gear ? `<div style="font-size:12.5px;color:var(--muted)">📷 Thiết bị: ${esc(u.gear)}</div>` : ''}
+      ${u.lens ? `<div style="font-size:12.5px;color:var(--muted)">🔭 Len: ${esc(u.lens)}</div>` : ''}
+
+      <label>Tài khoản ngân hàng</label>
+      ${u.bank ? `
+        <div class="job-card" style="padding:10px 12px">
+          <div style="font-size:14px;font-weight:600">${esc(u.bank)}</div>
+          ${parsed ? `
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">Số TK: <b style="color:var(--text)">${esc(parsed.acc)}</b>${parsed.code ? ` • ${esc(parsed.code)}` : ''}</div>
+          ` : `<div style="font-size:11.5px;color:var(--gold);margin-top:4px">Không tự nhận dạng được — copy thủ công bên dưới</div>`}
+        </div>` : '<div class="empty" style="padding:12px">Member chưa khai tài khoản ngân hàng</div>'}
+
+      ${parsed ? `
+        <label>QR chuyển tiền (quét bằng app ngân hàng)</label>
+        <div style="text-align:center;background:#fff;border-radius:12px;padding:10px;margin-bottom:8px">
+          <img src="${vietQrUrl(parsed, u.name)}" alt="QR thanh toán" style="max-width:100%;border-radius:8px" onerror="this.parentElement.innerHTML='<p style=color:#888;font-size:12px>Không tải được QR — copy số TK bên dưới</p>'">
+        </div>` : ''}
+
+      ${u.bank ? `<button class="btn green block" id="mp-copy">📋 Copy thông tin chuyển tiền</button><div style="height:8px"></div>` : ''}
+      <button class="btn block" id="mp-close">Đóng</button>
+    </div>`;
+  document.body.appendChild(back);
+  back.querySelector('#mp-close').onclick = () => back.remove();
+  const copyBtn = back.querySelector('#mp-copy');
+  if (copyBtn) copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(u.bank); toast('Đã copy thông tin tài khoản'); }
+    catch (e) { prompt('Copy thủ công:', u.bank); }
+  };
+}
 
 /* ================= ME TAB ================= */
 function renderMeTab() {
