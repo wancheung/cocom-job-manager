@@ -166,16 +166,37 @@ function renderMain() {
     </div>
     <div id="stats-bar"></div>
     <div class="pills" id="filter-pills"></div>
+    ${isAdmin ? `
+    <div class="admin-actions" id="admin-actions">
+      <button class="btn" id="btn-csv">📄 CSV</button>
+      <button class="btn" id="btn-cal">📅 Google Lịch</button>
+      <button class="btn" id="btn-import">📥 Nhập file</button>
+      <input type="file" id="file-import" accept=".csv" style="display:none">
+    </div>` : ''}
     <div id="view"></div>
     <button class="fab ${isAdmin ? 'show' : ''}" id="fab">+</button>
     <nav class="bottom-nav">
       <button data-nav="jobs" class="active"><span class="ico">📋</span>Công việc</button>
       ${isAdmin ? '<button data-nav="members"><span class="ico">👥</span>Thành viên</button>' : ''}
+      ${isAdmin ? '<button data-nav="report"><span class="ico">📊</span>Thống kê</button>' : ''}
       <button data-nav="mine"><span class="ico">👤</span>Cá nhân</button>
     </nav>`;
   $('#btn-me').onclick = () => { state.tab = 'mine'; renderTab(); };
   $('#btn-notif').onclick = toggleNotifications;
   $('#fab').onclick = () => showJobModal(null);
+  if (isAdmin) {
+    $('#btn-csv').onclick = async () => {
+      const token = API.token;
+      const blob1 = await fetch('/api/export/jobs', { headers: { Authorization: 'Bearer ' + token } }).then(r => r.blob());
+      const a1 = document.createElement('a'); a1.href = URL.createObjectURL(blob1); a1.download = 'cocom-jobs.csv'; a1.click();
+      const blob2 = await fetch('/api/export/members', { headers: { Authorization: 'Bearer ' + token } }).then(r => r.blob());
+      const a2 = document.createElement('a'); a2.href = URL.createObjectURL(blob2); a2.download = 'cocom-members.csv'; a2.click();
+      toast('Đã tải 2 file CSV: công việc + thành viên');
+    };
+    $('#btn-cal').onclick = () => window.open('https://calendar.google.com/calendar/r', '_blank');
+    $('#btn-import').onclick = () => $('#file-import').click();
+    $('#file-import').onchange = importJobsCsv;
+  }
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.onclick = () => {
       document.querySelectorAll('.bottom-nav button').forEach(x => x.classList.remove('active'));
@@ -203,6 +224,7 @@ function renderStats() {
 function renderTab() {
   if (state.tab === 'jobs') { renderFilters(); renderJobs(); $('#fab').classList.toggle('show', API.user.role === 'admin'); }
   else if (state.tab === 'members') { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderMembers(); $('#fab').classList.remove('show'); }
+  else if (state.tab === 'report') { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderReport(); $('#fab').classList.remove('show'); }
   else { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderMeTab(); $('#fab').classList.remove('show'); }
 }
 
@@ -216,8 +238,52 @@ function renderFilters(show = true) {
     ['done', '✅ Đã làm'],
     ['awaiting_payment', '💰 Chờ thanh toán']
   ];
-  el.innerHTML = filters.map(([k, l]) => `<button class="pill ${state.filter === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('');
-  el.querySelectorAll('.pill').forEach(p => p.onclick = () => { state.filter = p.dataset.f; renderTab(); });
+  el.innerHTML = `
+    <div style="display:flex;gap:8px;width:100%;flex-wrap:wrap;align-items:center">
+      ${filters.map(([k, l]) => `<button class="pill ${state.filter === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('')}
+      <input id="job-search" placeholder="Tìm mã job, tên, khách hàng..." value="${esc(state.search)}" style="flex:1;min-width:180px;max-width:320px;margin-left:auto">
+      <button class="pill" id="btn-install-app">📲 Cài App</button>
+    </div>`;
+  el.querySelectorAll('[data-f]').forEach(p => p.onclick = () => { state.filter = p.dataset.f; renderTab(); });
+  const si = el.querySelector('#job-search');
+  si.oninput = () => { state.search = si.value; renderJobs(); };
+  el.querySelector('#btn-install-app').onclick = showInstallHelp;
+}
+
+function showInstallHelp() {
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const isAndroid = /Android/.test(navigator.userAgent);
+  back.innerHTML = `
+    <div class="modal">
+      <h3>📲 Cài app lên điện thoại</h3>
+      <p style="color:var(--muted);font-size:13.5px;margin:8px 0">Mở link app này bằng trình duyệt trên điện thoại rồi làm theo:</p>
+      ${isIOS ? `
+      <div class="job-card" style="margin:8px 0">
+        <b style="color:var(--green)">iPhone:</b>
+        <p style="font-size:13.5px;color:var(--text)">1. Bấm nút Chia sẻ (□ có mũi tên ↑) dưới cùng Safari<br>2. Chọn <b>"Thêm vào Màn hình chính"</b><br>3. Bấm Thêm — icon COCOM hiện trên màn hình</p>
+      </div>` : ''}
+      ${isAndroid ? `
+      <div class="job-card" style="margin:8px 0">
+        <b style="color:var(--green)">Android:</b>
+        <p style="font-size:13.5px;color:var(--text)">1. Bấm menu ⋮ (3 chấm góc phải Chrome)<br>2. Chọn <b>"Thêm vào Màn hình chính"</b> hoặc "Cài đặt ứng dụng"<br>3. Xác nhận — icon COCOM hiện trên màn hình</p>
+      </div>` : ''}
+      ${!isIOS && !isAndroid ? `
+      <div class="job-card" style="margin:8px 0">
+        <p style="font-size:13.5px">Bạn đang dùng máy tính. Gửi link app này cho member qua Zalo/Messenger, họ mở bằng Safari (iPhone) hoặc Chrome (Android) và cài theo hướng dẫn.</p>
+      </div>` : ''}
+      <div style="height:10px"></div>
+      <button class="btn primary block" id="ih-copy">📋 Copy link app</button>
+      <div style="height:8px"></div>
+      <button class="btn block" id="ih-close">Đóng</button>
+    </div>`;
+  document.body.appendChild(back);
+  back.querySelector('#ih-close').onclick = () => back.remove();
+  back.querySelector('#ih-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(location.origin); toast('Đã copy link app'); }
+    catch (e) { prompt('Copy link này:', location.origin); }
+  };
 }
 
 /* ================= JOBS ================= */
@@ -349,12 +415,28 @@ function showJobModal(job) {
   const isNew = !job;
   const crew = job ? (job.crew || []) : [];
   let crewRows = crew.map(c => ({ userId: c.userId, role: c.role || '', fee: c.fee || 0 }));
+  let crewFilter = '';
+  function filteredUsers() {
+    if (!crewFilter) return users;
+    const q = crewFilter.toLowerCase();
+    return users.filter(u =>
+      u.name.toLowerCase().includes(q) ||
+      (u.work || []).some(w => w.toLowerCase().includes(q)) ||
+      (u.gear || '').toLowerCase().includes(q)
+    );
+  }
+  function userOptionHtml(selectedId) {
+    return filteredUsers().map(u => {
+      const tags = [(u.work || []).join('/'), u.gear].filter(Boolean).join(' • ');
+      return `<option value="${u.id}" ${selectedId === u.id ? 'selected' : ''}>${esc(u.name)}${tags ? ' — ' + esc(tags) : ''}</option>`;
+    }).join('');
+  }
   function crewTableHtml() {
     return crewRows.map((r, i) => `
       <div class="crew-row" data-i="${i}">
         <select class="cr-user">
           <option value="">— Người —</option>
-          ${users.map(u => `<option value="${u.id}" ${r.userId === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+          ${userOptionHtml(r.userId)}
         </select>
         <input class="cr-role" placeholder="Vai trò" value="${esc(r.role)}">
         <input class="cr-fee" type="number" placeholder="Cát-xé" value="${r.fee || ''}" inputmode="numeric">
@@ -375,6 +457,7 @@ function showJobModal(job) {
       <label>Hạn chót</label>
       <input id="m-due" type="date" value="${esc(job?.dueDate || '')}">
       <label>Ekip làm chung (người + vai trò + cát-xé)</label>
+      <input id="m-crew-filter" placeholder="🔍 Lọc: tên, công việc (VD: quay), thiết bị (VD: sony)..." autocomplete="off">
       <div id="m-crew">${crewTableHtml()}</div>
       <button class="btn block" id="m-add-crew" style="margin-top:6px">+ Thêm người vào ekip</button>
       <label>Trạng thái job</label>
@@ -393,12 +476,22 @@ function showJobModal(job) {
     row.querySelector('.cr-del').onclick = () => { row.remove(); };
   }
   crewBox.querySelectorAll('.crew-row').forEach(bindCrewRow);
+  back.querySelector('#m-crew-filter').oninput = e => {
+    crewFilter = e.target.value.trim();
+    // Rebuild only the <select> options of existing rows, keep values/roles/fees
+    crewBox.querySelectorAll('.crew-row').forEach(row => {
+      const sel = row.querySelector('.cr-user');
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">— Người —</option>` + userOptionHtml(Number(cur) || null);
+      sel.value = cur; // keep selection even if filtered out
+    });
+  };
   back.querySelector('#m-add-crew').onclick = () => {
     crewRows.push({ userId: '', role: '', fee: 0 });
     const div = document.createElement('div');
     div.className = 'crew-row';
     div.innerHTML = `
-      <select class="cr-user"><option value="">— Người —</option>${users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+      <select class="cr-user"><option value="">— Người —</option>${userOptionHtml(null)}</select>
       <input class="cr-role" placeholder="Vai trò">
       <input class="cr-fee" type="number" placeholder="Cát-xé" inputmode="numeric">
       <button class="cr-del">✕</button>`;
@@ -549,6 +642,70 @@ function renderMeTab() {
       } catch (e) { toast(e.message, true); }
     };
   };
+}
+
+/* ================= IMPORT CSV (admin) ================= */
+async function importJobsCsv(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) { toast('File trống hoặc không đúng định dạng', true); return; }
+  const delim = lines[0].includes(';') ? ';' : ',';
+  const header = lines[0].split(delim).map(h => h.trim().toLowerCase());
+  const col = name => header.findIndex(h => h.includes(name));
+  const cTitle = col('tên job') >= 0 ? col('tên job') : col('title');
+  const cCustomer = col('khách');
+  const cDue = col('hạn');
+  let n = 0;
+  for (const line of lines.slice(1)) {
+    const cells = line.split(delim).map(c => c.replace(/^"|"$/g, '').trim());
+    const title = cells[cTitle];
+    if (!title) continue;
+    try {
+      await API.req('/jobs', { method: 'POST', body: {
+        title,
+        customer: cCustomer >= 0 ? (cells[cCustomer] || '') : '',
+        dueDate: cDue >= 0 ? (cells[cDue] || null) : null,
+        crew: []
+      }});
+      n++;
+    } catch (err) {}
+  }
+  e.target.value = '';
+  if (n) { await Promise.all([loadJobs(), loadStats()]); toast('Đã nhập ' + n + ' job từ file'); }
+  else toast('Không nhập được job nào (cần cột "Tên job")', true);
+}
+
+/* ================= REPORT (admin) ================= */
+async function renderReport() {
+  try {
+    const r = await API.req('/stats/monthly');
+    const fmt = m => {
+      const [y, mo] = m.month.split('-');
+      return `Tháng ${Number(mo)}/${y}`;
+    };
+    $('#view').innerHTML = `
+      <div style="padding:16px">
+        <div class="stats-row" style="padding:0 0 12px;grid-template-columns:1fr 1fr">
+          <div class="stat c-green"><div class="num">${money(r.totalPaid)}</div><div class="lbl">Đã thanh toán (tổng)</div></div>
+          <div class="stat c-orange"><div class="num">${money(r.totalUnpaid)}</div><div class="lbl">Chưa thanh toán (tổng)</div></div>
+        </div>
+        ${r.months.length === 0 ? '<div class="empty">Chưa có dữ liệu thống kê.</div>' : `
+        <div class="job-list" style="padding:0">
+          ${r.months.map(m => `
+            <div class="job-card">
+              <div class="title">${fmt(m)}</div>
+              <div class="progress-row">
+                <div class="prog">📋 Jobs: <b>${m.jobs}</b></div>
+                <div class="prog">👥 Member: <b>${m.members}</b></div>
+                <div class="prog" style="color:var(--green)">✅ Đã trả: <b>${money(m.paid)}</b></div>
+                <div class="prog" style="color:var(--gold)">⏳ Chưa trả: <b>${money(m.unpaid)}</b></div>
+              </div>
+            </div>`).join('')}
+        </div>`}
+      </div>`;
+  } catch (e) { toast(e.message, true); }
 }
 
 /* ================= NOTIFICATIONS (Web Push) ================= */

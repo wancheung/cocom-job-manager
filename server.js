@@ -284,6 +284,7 @@ app.post('/api/push/unsubscribe', auth, (req, res) => {
 
 // ---------- Jobs ----------
 const STATUSES = ['todo', 'doing', 'done', 'awaiting_payment'];
+const STATUS = { todo: 'Chuẩn bị làm', doing: 'Đang làm', done: 'Đã làm', awaiting_payment: 'Chờ thanh toán' };
 
 function crewView(crew) {
   return (crew || []).map(c => {
@@ -417,6 +418,68 @@ app.post('/api/jobs/:id/delete', auth, requireAdmin, (req, res) => {
   if (db.jobs.length === before) return res.status(404).json({ error: 'Không tìm thấy công việc' });
   saveDb();
   res.json({ ok: true });
+});
+
+// ---------- Monthly payout stats (admin) ----------
+app.get('/api/stats/monthly', auth, requireAdmin, (req, res) => {
+  const months = {}; // 'YYYY-MM' -> {paid, unpaid, jobs, members}
+  for (const j of db.jobs) {
+    const m = (j.createdAt || '').slice(0, 7);
+    if (!m) continue;
+    months[m] = months[m] || { month: m, jobs: 0, paid: 0, unpaid: 0, memberCount: new Set() };
+    months[m].jobs++;
+    for (const c of (j.crew || [])) {
+      if (j.status === 'done' || j.status === 'awaiting_payment') {
+        if (c.paid) months[m].paid += c.fee || 0;
+        else months[m].unpaid += c.fee || 0;
+      }
+      months[m].memberCount.add(c.userId);
+    }
+  }
+  const list = Object.values(months).sort((a, b) => b.month.localeCompare(a.month))
+    .map(m => ({ month: m.month, jobs: m.jobs, paid: m.paid, unpaid: m.unpaid, members: m.memberCount.size }));
+  const totalPaid = list.reduce((s, m) => s + m.paid, 0);
+  const totalUnpaid = list.reduce((s, m) => s + m.unpaid, 0);
+  res.json({ months: list, totalPaid, totalUnpaid });
+});
+
+// ---------- Export CSV (admin) ----------
+function csvCell(v) {
+  const s = String(v ?? '');
+  return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function csvRows(rows) {
+  return '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\n'); // BOM for Excel UTF-8
+}
+
+app.get('/api/export/jobs', auth, requireAdmin, (req, res) => {
+  const rows = [['Mã job', 'Tên job', 'Khách hàng', 'Hạn', 'Trạng thái', 'Thành viên', 'Vai trò', 'Cát-xé', 'Đã trả', 'Chép file', 'Dựng phim', 'Ngày tạo']];
+  for (const j of db.jobs) {
+    const crew = j.crew || [];
+    if (crew.length === 0) {
+      rows.push([j.code, j.title, j.customer, j.dueDate || '', STATUS[j.status] || j.status, '(chưa giao ekip)', '', '', '', '', '', j.createdAt.slice(0, 10)]);
+    } else {
+      for (const c of crew) {
+        const u = db.users.find(x => x.id === c.userId);
+        rows.push([j.code, j.title, j.customer, j.dueDate || '', STATUS[j.status] || j.status,
+          u ? u.name : '', c.role || '', c.fee || 0, c.paid ? 'Đã trả' : 'Chưa trả',
+          c.copyDone ? 'Xong' : 'Chưa', c.editDone ? 'Xong' : 'Chưa', j.createdAt.slice(0, 10)]);
+      }
+    }
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="cocom-jobs.csv"');
+  res.send(csvRows(rows));
+});
+
+app.get('/api/export/members', auth, requireAdmin, (req, res) => {
+  const rows = [['Tên', 'SĐT', 'Vai trò', 'Trạng thái', 'Công việc', 'Thiết bị', 'Len', 'Ngày đăng ký']];
+  for (const u of db.users.filter(u => u.role === 'member')) {
+    rows.push([u.name, u.phone, u.role, u.status, (u.work || []).join(', '), u.gear || '', u.lens || '', (u.createdAt || '').slice(0, 10)]);
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="cocom-members.csv"');
+  res.send(csvRows(rows));
 });
 
 // ---------- Stats ----------
