@@ -429,10 +429,10 @@ function addToCalendar(job) {
 }
 
 function showJobModal(job) {
+  const isNew = !job;
   // Member có thể tạo job mới (tự đưa mình vào ekip); chỉ admin được sửa job có sẵn
   if (!isNew && API.user.role !== 'admin') return toast('Chỉ quản trị được sửa job', true);
   const users = state.users.filter(u => u.status === 'approved');
-  const isNew = !job;
   const crew = job ? (job.crew || []) : [];
   let crewRows = crew.map(c => ({ userId: c.userId, role: c.role || '', fee: c.fee || 0 }));
   let crewFilter = '';
@@ -489,9 +489,9 @@ function showJobModal(job) {
             ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
           </select></div>
         <div><label>Ngày quay / nhận</label>
-          <input id="m-shoot" type="date" value="${esc(job?.shootDate || '')}"></div>
+          <input id="m-shoot" type="date" lang="vi-VN" value="${esc(job?.shootDate || '')}"></div>
         <div><label>Deadline giao phim</label>
-          <input id="m-due" type="date" value="${esc(job?.dueDate || '')}"></div>
+          <input id="m-due" type="date" lang="vi-VN" value="${esc(job?.dueDate || '')}"></div>
       </div>
       ${API.user.role === 'admin' ? `
       <label>Ekip làm chung (người + vai trò + cát-xé)</label>
@@ -596,9 +596,18 @@ function showJobModal(job) {
   function bindCrewRow(row) {
     row.querySelector('.cr-del').onclick = () => { row.remove(); };
     const feeInput = row.querySelector('.cr-fee');
-    feeInput.oninput = () => {
-      const digits = feeInput.value.replace(/\D/g, '').slice(0, 12);
+    // Cho gõ tự do; khi rời ô mới format có dấu chấm (không làm trôi chữ khi gõ)
+    feeInput.oninput = () => { feeInput.dataset.dirty = '1'; };
+    feeInput.onblur = () => {
+      const digits = feeInput.value.replace(/\D/g, '').slice(0, 15);
       feeInput.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
+      feeInput.dataset.dirty = '';
+    };
+    feeInput.onfocus = () => {
+      if (feeInput.dataset.dirty === '' ) {
+        const digits = feeInput.value.replace(/\D/g, '');
+        feeInput.value = digits; // bấm vào lại: hiện số thô để sửa tiếp
+      }
     };
   }
   crewBox.querySelectorAll('.crew-row').forEach(bindCrewRow);
@@ -619,7 +628,7 @@ function showJobModal(job) {
     div.innerHTML = `
       <select class="cr-user"><option value="">— Người —</option>${userOptionHtml(null)}</select>
       <input class="cr-role" placeholder="Vai trò">
-      <input class="cr-fee" type="number" placeholder="Cát-xé" inputmode="numeric">
+      <input class="cr-fee" type="text" inputmode="numeric" placeholder="Cát-xé">
       <button class="cr-del">✕</button>`;
     crewBox.appendChild(div);
     bindCrewRow(div);
