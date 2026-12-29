@@ -442,7 +442,7 @@ function showJobModal(job) {
           ${userOptionHtml(r.userId)}
         </select>
         <input class="cr-role" placeholder="Vai trò" value="${esc(r.role)}">
-        <input class="cr-fee" type="number" placeholder="Cát-xé" value="${r.fee || ''}" inputmode="numeric">
+        <input class="cr-fee" type="text" inputmode="numeric" placeholder="Cát-xé" value="${r.fee ? r.fee.toLocaleString('vi-VN') : ''}">
         <button class="cr-del" title="Xóa">✕</button>
       </div>`).join('');
   }
@@ -468,7 +468,7 @@ function showJobModal(job) {
         ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
       ${!isNew && (job.crew || []).some(c => c.fee > 0) ? `
-      <label>💰 Thanh toán cát-xé (đã trả: ${(job.crew || []).filter(c => c.paid).length}/${(job.crew || []).length})</label>
+      <label>💰 Thanh toán cát-xé (đã trả: ${(job.crew || []).filter(c => c.paid).length}/${(job.crew || []).length}) — số tiền bên dưới là cát-xé chờ thanh toán, chỉ ghi ✅ sau khi bạn đã chuyển</label>
       <div id="m-pay">
         ${(job.crew || []).map(c => {
           const cu = users.find(u => u.id === c.userId) || { name: '(đã xóa)', bank: '' };
@@ -476,11 +476,13 @@ function showJobModal(job) {
           return `
           <div class="pay-row ${c.paid ? 'paid' : ''}" data-uid="${c.userId}">
             <div style="flex:1;min-width:0">
-              <div style="font-weight:600;font-size:13.5px">${esc(cu.name)} ${c.paid ? '✅' : '⏳'}</div>
+              <div style="font-weight:600;font-size:13.5px">${esc(cu.name)} ${c.paid ? '✅ Đã chuyển' : '⏳ Chưa trả'}</div>
               <div style="font-size:11.5px;color:var(--muted)">${c.role ? esc(c.role) + ' • ' : ''}<b style="color:var(--gold)">${money(c.fee)}</b></div>
             </div>
             ${parsed ? `<button class="pill mini" data-pay-qr="${c.userId}" data-fee="${c.fee}">📱 QR</button>` : `<span class="badge" style="font-size:10px">Chưa khai bank</span>`}
-            <button class="pill mini" data-pay-toggle="${c.userId}" style="${c.paid ? 'color:var(--green)' : ''}">${c.paid ? '↩ Hoàn tác' : '✓ Đã trả'}</button>
+            ${c.paid
+              ? `<button class="pill mini" data-pay-toggle="${c.userId}">↩ Hoàn tác</button>`
+              : `<button class="pill mini" data-pay-toggle="${c.userId}" style="color:var(--green)">✅ Xác nhận đã trả</button>`}
           </div>`;
         }).join('')}
       </div>` : ''}
@@ -510,22 +512,36 @@ function showJobModal(job) {
       const entry = (job.crew || []).find(c => c.userId === uid);
       if (!entry) return;
       const next = !entry.paid;
+      if (next) {
+        const cu = users.find(u => u.id === uid) || { name: 'thành viên này' };
+        if (!confirm(`Xác nhận ĐÃ CHUYỂN ${money(entry.fee)} cho ${cu.name}?\n\n(Nếu chưa chuyển, hãy bấm 📱 QR để thanh toán trước)`)) return;
+      }
       try {
         const r = await API.req(`/jobs/${job.id}/edit`, { method: 'POST', body: { paidMap: { [uid]: next } } });
         entry.paid = next;
         job = r.job; // refresh local copy
         // update UI state
         state.jobs = state.jobs.map(j => j.id === r.job.id ? r.job : j);
-        btn.textContent = next ? '↩ Hoàn tác' : '✓ Đã trả';
-        btn.style.color = next ? 'var(--green)' : '';
+        btn.textContent = next ? '↩ Hoàn tác' : '✅ Xác nhận đã trả';
+        btn.style.color = next ? '' : 'var(--green)';
         btn.closest('.pay-row').classList.toggle('paid', next);
-        toast(next ? '✅ Đã đánh dấu trả ' + money(entry.fee) : 'Đã hoàn tác');
+        btn.closest('.pay-row').querySelector('div div').textContent = `${cu_name(uid)} ${next ? '✅ Đã chuyển' : '⏳ Chưa trả'}`;
+        toast(next ? '✅ Đã ghi nhận thanh toán ' + money(entry.fee) : 'Đã hoàn tác về "Chưa trả"');
         loadStats();
       } catch (e) { toast(e.message, true); }
     };
   });
+  function cu_name(uid) {
+    const u = users.find(x => x.id === uid);
+    return u ? u.name : 'thành viên';
+  }
   function bindCrewRow(row) {
     row.querySelector('.cr-del').onclick = () => { row.remove(); };
+    const feeInput = row.querySelector('.cr-fee');
+    feeInput.oninput = () => {
+      const digits = feeInput.value.replace(/\D/g, '').slice(0, 12);
+      feeInput.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
+    };
   }
   crewBox.querySelectorAll('.crew-row').forEach(bindCrewRow);
   back.querySelector('#m-crew-filter').oninput = e => {
@@ -556,7 +572,7 @@ function showJobModal(job) {
     const crewOut = rows.map(r => ({
       userId: Number(r.querySelector('.cr-user').value) || null,
       role: r.querySelector('.cr-role').value.trim(),
-      fee: Number(r.querySelector('.cr-fee').value) || 0
+      fee: Number(r.querySelector('.cr-fee').value.replace(/\D/g, '')) || 0
     })).filter(r => r.userId);
     const body = {
       title: back.querySelector('#m-title').value.trim(),
@@ -927,14 +943,14 @@ function showPayQr(member, parsed, fee, job) {
         <div style="color:#555;font-size:11px">Quét bằng app ngân hàng — số tiền điền sẵn</div>
       </div>
       <div style="height:12px"></div>
-      <button class="btn green block" id="pq-paid">✅ Chuyển xong — đánh dấu Đã trả</button>
+      <button class="btn green block" id="pq-paid">✅ Tôi đã chuyển — Xác nhận đã trả</button>
       <div style="height:8px"></div>
       <button class="btn block" id="pq-close">Đóng</button>
     </div>`;
   document.body.appendChild(back);
   back.querySelector('#pq-close').onclick = () => back.remove();
   back.querySelector('#pq-paid').onclick = () => {
-    // Tìm và bấm nút toggle tương ứng trong modal job
+    // Tìm và bấm nút toggle tương ứng trong modal job (nó tự hỏi xác nhận)
     const btn = document.querySelector(`[data-pay-toggle="${member.id}"]`);
     if (btn) btn.click();
     back.remove();
