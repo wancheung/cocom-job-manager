@@ -333,26 +333,40 @@ function parseCrew(crew) {
   }));
 }
 
-app.post('/api/jobs', auth, requireAdmin, (req, res) => {
-  const { title, customer, description, dueDate, crew } = req.body || {};
+app.post('/api/jobs', auth, (req, res) => {
+  const { title, customer, description, dueDate, crew, myRole, shootDate, deadline, copyStatus, driveLink, driveNote, editStatus, version, isFinal, finalLink } = req.body || {};
   if (!title) return res.status(400).json({ error: 'Thiếu tên công việc' });
+  const isMember = req.user.role !== 'admin';
   const id = db.nextJobId++;
   const job = {
     id,
     code: 'JOB-' + String(id).padStart(3, '0'),
     title, customer: customer || '', description: description || '',
-    dueDate: dueDate || null,
+    dueDate: deadline || dueDate || null,
+    // Extended fields (per reference app)
+    myRole: myRole || '',                  // vai trò của người tạo
+    shootDate: shootDate || null,          // ngày quay / nhận
+    copyStatus: copyStatus || 'not_copied', // not_copied | copying | copied
+    driveLink: driveLink || '',            // link thư mục gốc Drive/NAS
+    driveNote: driveNote || '',            // ghi chú file gốc
+    editStatus: editStatus || 'not_edited', // not_edited | editing | edited
+    version: Number(version) || 0,         // version hiện tại
+    isFinal: !!isFinal,                    // đã Final?
+    finalLink: finalLink || '',            // link Final
     status: 'todo',
-    crew: parseCrew(crew),
+    createdBy: req.user.id,
+    crew: isMember ? [{ userId: req.user.id, role: myRole || '', fee: 0, paid: false, copyDone: false, editDone: false }] : parseCrew(crew),
     createdAt: new Date().toISOString(),
-    history: [{ at: new Date().toISOString(), by: req.user.name, action: 'Tạo công việc' }]
+    history: [{ at: new Date().toISOString(), by: req.user.name, action: isMember ? 'Member tạo job (chờ admin duyệt)' : 'Tạo công việc' }]
   };
   db.jobs.push(job);
   saveDb();
-  // Notify crew members
-  for (const c of job.crew) {
-    if (c.userId !== req.user.id) {
-      pushToUser(c.userId, 'Job mới từ COCOM: ' + job.code, job.title + (c.role ? ' • Vai trò: ' + c.role : ''));
+  // Notify crew members (admin-created jobs)
+  if (!isMember) {
+    for (const c of job.crew) {
+      if (c.userId !== req.user.id) {
+        pushToUser(c.userId, 'Job mới từ COCOM: ' + job.code, job.title + (c.role ? ' • Vai trò: ' + c.role : ''));
+      }
     }
   }
   res.json({ ok: true, job: jobView(job) });
@@ -361,11 +375,21 @@ app.post('/api/jobs', auth, requireAdmin, (req, res) => {
 app.post('/api/jobs/:id/edit', auth, requireAdmin, (req, res) => {
   const job = db.jobs.find(j => j.id === Number(req.params.id));
   if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
-  const { title, customer, description, dueDate, crew, paidMap } = req.body || {};
+  const { title, customer, description, dueDate, crew, paidMap, myRole, shootDate, deadline, copyStatus, driveLink, driveNote, editStatus, version, isFinal, finalLink } = req.body || {};
   if (title !== undefined) job.title = title;
   if (customer !== undefined) job.customer = customer;
   if (description !== undefined) job.description = description;
   if (dueDate !== undefined) job.dueDate = dueDate;
+  if (deadline !== undefined) job.dueDate = deadline;
+  if (myRole !== undefined) job.myRole = myRole;
+  if (shootDate !== undefined) job.shootDate = shootDate;
+  if (copyStatus !== undefined) job.copyStatus = copyStatus;
+  if (driveLink !== undefined) job.driveLink = driveLink;
+  if (driveNote !== undefined) job.driveNote = driveNote;
+  if (editStatus !== undefined) job.editStatus = editStatus;
+  if (version !== undefined) job.version = Number(version) || 0;
+  if (isFinal !== undefined) job.isFinal = !!isFinal;
+  if (finalLink !== undefined) job.finalLink = finalLink;
   let newCrew = null;
   if (crew !== undefined) {
     const prev = job.crew || [];
@@ -391,17 +415,30 @@ app.post('/api/jobs/:id/edit', auth, requireAdmin, (req, res) => {
   res.json({ ok: true, job: jobView(job) });
 });
 
-// toggle own or (admin: any) progress flags
+// toggle own or (admin: any) progress flags + edit progress fields
 app.post('/api/jobs/:id/progress', auth, (req, res) => {
   const job = db.jobs.find(j => j.id === Number(req.params.id));
   if (!job) return res.status(404).json({ error: 'Không tìm thấy công việc' });
-  const { userId, copyDone, editDone, status } = req.body || {};
+  const { userId, copyDone, editDone, status, copyStatus, driveLink, driveNote, editStatus, version, isFinal, finalLink, shootDate, myRole } = req.body || {};
   const targetUserId = req.user.role === 'admin' && userId ? Number(userId) : req.user.id;
   const c = (job.crew || []).find(x => x.userId === targetUserId);
-  if (!c && req.user.role !== 'admin') return res.status(403).json({ error: 'Bạn không có trong ekip job này' });
+  const isCreator = job.createdBy === req.user.id;
+  if (!c && !isCreator && req.user.role !== 'admin') return res.status(403).json({ error: 'Bạn không có trong ekip job này' });
   if (c) {
     if (copyDone !== undefined) c.copyDone = !!copyDone;
     if (editDone !== undefined) c.editDone = !!editDone;
+  }
+  // Extended progress fields: creator or admin only
+  if (req.user.role === 'admin' || isCreator) {
+    if (copyStatus !== undefined) job.copyStatus = copyStatus;
+    if (driveLink !== undefined) job.driveLink = driveLink;
+    if (driveNote !== undefined) job.driveNote = driveNote;
+    if (editStatus !== undefined) job.editStatus = editStatus;
+    if (version !== undefined) job.version = Number(version) || 0;
+    if (isFinal !== undefined) job.isFinal = !!isFinal;
+    if (finalLink !== undefined) job.finalLink = finalLink;
+    if (shootDate !== undefined) job.shootDate = shootDate;
+    if (myRole !== undefined) job.myRole = myRole;
   }
   if (status !== undefined) {
     if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Trạng thái không hợp lệ' });

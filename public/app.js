@@ -177,7 +177,7 @@ function renderMain() {
       <input type="file" id="file-import" accept=".csv" style="display:none">
     </div>` : ''}
     <div id="view"></div>
-    <button class="fab ${isAdmin ? 'show' : ''}" id="fab">+</button>
+    <button class="fab" id="fab">+</button>
     <nav class="bottom-nav">
       <button data-nav="jobs" class="active"><span class="ico">📋</span>Công việc</button>
       ${isAdmin ? '<button data-nav="members"><span class="ico">👥</span>Thành viên</button>' : ''}
@@ -225,7 +225,7 @@ function renderStats() {
 }
 
 function renderTab() {
-  if (state.tab === 'jobs') { renderFilters(); renderJobs(); $('#fab').classList.toggle('show', API.user.role === 'admin'); }
+  if (state.tab === 'jobs') { renderFilters(); renderJobs(); $('#fab').classList.add('show'); }
   else if (state.tab === 'members') { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderMembers(); $('#fab').classList.remove('show'); }
   else if (state.tab === 'report') { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderReport(); $('#fab').classList.remove('show'); }
   else { renderFilters(false); $('#view').innerHTML = '<div class="empty">Đang tải...</div>'; renderMeTab(); $('#fab').classList.remove('show'); }
@@ -308,21 +308,26 @@ function renderJobs() {
       ${list.map(j => {
         const mine = myCrewEntry(j);
         const crewCount = (j.crew || []).length;
+        const COPY_LABEL = { not_copied: 'Chưa chép', copying: 'Đang chép', copied: 'Đã chép' };
+        const EDIT_LABEL = { not_edited: 'Chưa dựng', editing: 'Đang dựng', edited: 'Đã dựng' };
         return `
         <div class="job-card" data-id="${j.id}">
           <div class="row2" style="margin-top:0">
             <span class="badge code">${esc(j.code || '')}</span>
             <span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
+            ${j.isFinal ? '<span class="badge done">🏁 Final</span>' : ''}
             ${j.dueDate ? `<span class="badge" style="margin-left:auto;color:var(--gold)">📅 ${esc(j.dueDate)}</span>` : ''}
           </div>
           <div class="title" style="margin-top:8px">${esc(j.title)}</div>
-          <div class="meta">${j.customer ? 'Khách: <b>' + esc(j.customer) + '</b> • ' : ''}${mine && mine.role ? 'Vai trò của bạn: <b>' + esc(mine.role) + '</b>' : (isAdmin ? crewCount + ' người trong ekip' : '')}</div>
+          <div class="meta">${j.customer ? 'Khách: <b>' + esc(j.customer) + '</b> • ' : ''}${j.myRole ? 'Vai trò: <b>' + esc(j.myRole) + '</b>' : ''}${j.shootDate ? ' • 🎬 ' + esc(j.shootDate) : ''}</div>
           ${mine ? `
           <div class="progress-row">
             <div class="prog"><span class="dot ${mine.copyDone ? 'ok' : ''}"></span>Chép/Tải file: <b>${mine.copyDone ? 'Xong' : 'Chưa'}</b></div>
             <div class="prog"><span class="dot ${mine.editDone ? 'ok' : ''}"></span>Dựng: <b>${mine.editDone ? 'Xong' : 'Chưa'}</b></div>
             ${isAdmin ? `<div class="prog"><span class="dot ${mine.paid ? 'ok' : ''}"></span>Đã trả: <b>${mine.paid ? 'Rồi' : 'Chưa'}</b></div>` : `<div class="prog">💰 Cát-xé: <b>${money(mine.fee)}</b></div>`}
           </div>` : ''}
+          ${(j.crew || []).length && (j.copyStatus && j.copyStatus !== 'not_copied' || j.editStatus && j.editStatus !== 'not_edited') ? `
+          <div class="meta" style="margin-top:6px">📁 ${COPY_LABEL[j.copyStatus] || ''} ${j.version ? '• v' + j.version : ''} ${EDIT_LABEL[j.editStatus] || ''} ${j.editStatus === 'editing' || j.editStatus === 'edited' ? '' : ''}</div>` : ''}
           ${crewCount ? `<div class="meta" style="margin-top:6px">👥 Ekip: ${(j.crew || []).slice(0, 3).map(c => esc(c.name)).join(', ')}${crewCount > 3 ? ' +' + (crewCount - 3) : ''}</div>` : ''}
         </div>`;
       }).join('')}
@@ -348,14 +353,25 @@ function showJobDetail(job) {
       <div class="row2" style="margin:0 0 6px">
         <span class="badge code">${esc(job.code || '')}</span>
         <span class="badge ${job.status}">${STATUS_LABEL[job.status]}</span>
+        ${job.isFinal ? '<span class="badge done">🏁 Final</span>' : ''}
       </div>
       <h3>${esc(job.title)}</h3>
       ${job.customer ? `<p style="color:var(--muted);font-size:13px">Khách: <b style="color:var(--text)">${esc(job.customer)}</b></p>` : ''}
       ${job.description ? `<p style="color:var(--muted);font-size:13.5px;margin:6px 0;white-space:pre-wrap">${esc(job.description)}</p>` : ''}
       <div class="row2" style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">
+        ${job.shootDate ? `<span class="badge">🎬 Quay: ${esc(job.shootDate)}</span>` : ''}
         ${job.dueDate ? `<span class="badge">📅 Hạn: ${esc(job.dueDate)}</span>` : ''}
         <span class="badge money">💰 Cát-xé của bạn: ${money(mine.fee)}</span>
         <span class="badge">${mine.paid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán'}</span>
+      </div>
+
+      <label>Đường dẫn & file</label>
+      <div class="progress-row" style="flex-direction:column;align-items:stretch;gap:6px">
+        <div class="prog">📁 Chép/Tải: <b>${job.copyStatus === 'copied' ? 'Đã xong' : job.copyStatus === 'copying' ? 'Đang chép' : 'Chưa chép'}</b></div>
+        ${job.driveLink ? `<div class="prog" style="word-break:break-all">🔗 <a href="${esc(job.driveLink)}" target="_blank" style="color:var(--blue)">${esc(job.driveLink).slice(0, 60)}${job.driveLink.length > 60 ? '…' : ''}</a></div>` : ''}
+        ${job.driveNote ? `<div class="prog">📝 ${esc(job.driveNote)}</div>` : ''}
+        <div class="prog">🎬 Dựng: <b>${job.editStatus === 'edited' ? 'Đã xong' : job.editStatus === 'editing' ? 'Đang dựng (v' + (job.version || 0) + ')' : 'Chưa dựng'}</b> ${job.isFinal ? '<span style="color:var(--green)">🏁 FINAL</span>' : ''}</div>
+        ${job.finalLink ? `<div class="prog" style="word-break:break-all">🏁 <a href="${esc(job.finalLink)}" target="_blank" style="color:var(--green)">Link Final</a></div>` : ''}
       </div>
 
       <label>Tiến độ của bạn</label>
@@ -413,7 +429,8 @@ function addToCalendar(job) {
 }
 
 function showJobModal(job) {
-  if (API.user.role !== 'admin') return toast('Chỉ quản trị được tạo/sửa job', true);
+  // Member có thể tạo job mới (tự đưa mình vào ekip); chỉ admin được sửa job có sẵn
+  if (!isNew && API.user.role !== 'admin') return toast('Chỉ quản trị được sửa job', true);
   const users = state.users.filter(u => u.status === 'approved');
   const isNew = !job;
   const crew = job ? (job.crew || []) : [];
@@ -450,23 +467,37 @@ function showJobModal(job) {
   back.className = 'modal-back';
   back.innerHTML = `
     <div class="modal">
-      <h3>${isNew ? 'Tạo job mới' : 'Sửa job'}</h3>
-      <label>Tên công việc</label>
-      <input id="m-title" value="${esc(job?.title || '')}" placeholder="VD: Quay sự kiện khai trương">
-      <label>Tên khách hàng</label>
-      <input id="m-customer" value="${esc(job?.customer || '')}" placeholder="VD: Cà phê Mưa">
-      <label>Mô tả / link file</label>
-      <textarea id="m-desc" rows="3" placeholder="Link footage, yêu cầu...">${esc(job?.description || '')}</textarea>
-      <label>Hạn chót</label>
-      <input id="m-due" type="date" value="${esc(job?.dueDate || '')}">
+      <h3>${isNew ? '➕ Tạo Job mới' : 'Sửa job'}</h3>
+      ${isNew ? '<p style="color:var(--muted);font-size:12.5px;margin:2px 0 8px">Job mới sẽ gửi thông báo đến quản lý để cập nhật, chỉ phí & theo dõi.</p>' : ''}
+      <div class="form-section">1. THÔNG TIN CÔNG VIỆC</div>
+      <div class="form-grid">
+        <div><label>Tên công việc / Dự án *</label>
+          <input id="m-title" value="${esc(job?.title || '')}" placeholder="VD: Dựng Highlight sự kiện công ty X..."></div>
+        <div><label>Tên khách hàng</label>
+          <input id="m-customer" value="${esc(job?.customer || '')}" placeholder="Tên khách / Nhãn hàng"></div>
+      </div>
+      <label>Nội dung chi tiết công việc</label>
+      <textarea id="m-desc" rows="3" placeholder="Mô tả hạng mục, yêu cầu dựng, thởi lượng...">${esc(job?.description || '')}</textarea>
+      <div class="form-grid">
+        <div><label>Vai trò của bạn</label>
+          <input id="m-myrole" list="role-list" value="${esc(job?.myRole || '')}" placeholder="VD: Flycam, Dựng phim...">
+          <datalist id="role-list">
+            <option>Quay phim</option><option>Chụp hình</option><option>Dựng video</option><option>Edit hình</option><option>Flycam</option><option>Lighting</option><option>Studio</option>
+          </datalist></div>
+        <div><label>Trạng thái Job</label>
+          <select id="m-status">
+            ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
+          </select></div>
+        <div><label>Ngày quay / nhận</label>
+          <input id="m-shoot" type="date" value="${esc(job?.shootDate || '')}"></div>
+        <div><label>Deadline giao phim</label>
+          <input id="m-due" type="date" value="${esc(job?.dueDate || '')}"></div>
+      </div>
+      ${API.user.role === 'admin' ? `
       <label>Ekip làm chung (người + vai trò + cát-xé)</label>
       <input id="m-crew-filter" placeholder="🔍 Lọc: tên, công việc (VD: quay), thiết bị (VD: sony)..." autocomplete="off">
       <div id="m-crew">${crewTableHtml()}</div>
-      <button class="btn block" id="m-add-crew" style="margin-top:6px">+ Thêm người vào ekip</button>
-      <label>Trạng thái job</label>
-      <select id="m-status">
-        ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${job?.status === k ? 'selected' : ''}>${v}</option>`).join('')}
-      </select>
+      <button class="btn block" id="m-add-crew" style="margin-top:6px">+ Thêm người vào ekip</button>` : ''}
       ${!isNew && (job.crew || []).some(c => c.fee > 0) ? `
       <label>💰 Thanh toán cát-xé (đã trả: ${(job.crew || []).filter(c => c.paid).length}/${(job.crew || []).length}) — số tiền bên dưới là cát-xé chờ thanh toán, chỉ ghi ✅ sau khi bạn đã chuyển</label>
       <div id="m-pay">
@@ -486,6 +517,33 @@ function showJobModal(job) {
           </div>`;
         }).join('')}
       </div>` : ''}
+      <div class="form-section">2. TIẾN ĐỘ CHÉP / TẢI FILE & DỰNG PHIM BẢN ĐẦU</div>
+      <div class="form-grid">
+        <div><label>Tiến độ chép / tải file</label>
+          <select id="m-copystatus">
+            <option value="not_copied" ${(job?.copyStatus || 'not_copied') === 'not_copied' ? 'selected' : ''}>Chưa chép / tải</option>
+            <option value="copying" ${job?.copyStatus === 'copying' ? 'selected' : ''}>Đang chép / tải</option>
+            <option value="copied" ${job?.copyStatus === 'copied' ? 'selected' : ''}>Đã chép / tải xong</option>
+          </select></div>
+        <div><label>Link thư mục gốc (Drive / NAS)</label>
+          <input id="m-drive" value="${esc(job?.driveLink || '')}" placeholder="https://drive.google.com/..."></div>
+        <div style="grid-column:1/-1"><label>Ghi chú file gốc</label>
+          <input id="m-drivenote" value="${esc(job?.driveNote || '')}" placeholder="Dung lượng, vị trí ổ cứng..."></div>
+      </div>
+      <div class="form-grid">
+        <div><label>Trạng thái dựng</label>
+          <select id="m-editstatus">
+            <option value="not_edited" ${(job?.editStatus || 'not_edited') === 'not_edited' ? 'selected' : ''}>Chưa dựng</option>
+            <option value="editing" ${job?.editStatus === 'editing' ? 'selected' : ''}>Đang dựng</option>
+            <option value="edited" ${job?.editStatus === 'edited' ? 'selected' : ''}>Đã dựng xong</option>
+          </select></div>
+        <div><label>Version hiện tại</label>
+          <input id="m-version" type="number" min="0" value="${job?.version || 0}"></div>
+        <div><label>Đã Final?</label>
+          <label class="chk" style="margin:0"><input type="checkbox" id="m-final" ${job?.isFinal ? 'checked' : ''}> Đã Final ✔</label></div>
+        <div><label>Link Final (nếu có)</label>
+          <input id="m-finallink" value="${esc(job?.finalLink || '')}" placeholder="https://..."></div>
+      </div>
       <div style="height:14px"></div>
       <button class="btn primary block" id="m-save">${isNew ? 'Tạo job (gửi thông báo cho ekip)' : 'Lưu thay đổi'}</button>
       <div style="height:8px"></div>
@@ -579,6 +637,15 @@ function showJobModal(job) {
       customer: back.querySelector('#m-customer').value.trim(),
       description: back.querySelector('#m-desc').value.trim(),
       dueDate: back.querySelector('#m-due').value || null,
+      myRole: back.querySelector('#m-myrole').value.trim(),
+      shootDate: back.querySelector('#m-shoot').value || null,
+      copyStatus: back.querySelector('#m-copystatus').value,
+      driveLink: back.querySelector('#m-drive').value.trim(),
+      driveNote: back.querySelector('#m-drivenote').value.trim(),
+      editStatus: back.querySelector('#m-editstatus').value,
+      version: Number(back.querySelector('#m-version').value) || 0,
+      isFinal: back.querySelector('#m-final').checked,
+      finalLink: back.querySelector('#m-finallink').value.trim(),
       crew: crewOut,
       status: back.querySelector('#m-status').value
     };
@@ -591,7 +658,7 @@ function showJobModal(job) {
       }
       back.remove();
       await Promise.all([loadJobs(), loadStats()]);
-      toast(isNew ? 'Đã tạo job và thông báo ekip' : 'Đã lưu');
+      toast(isNew ? 'Đã tạo job — quản trị sẽ theo dõi' : 'Đã lưu');
     } catch (e) { toast(e.message, true); }
   };
   if (!isNew) back.querySelector('#m-del').onclick = async () => {

@@ -218,6 +218,16 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px
 }
 .pay-row.paid { border-color: var(--green); background: rgba(45, 212, 160, .08); }
 
+/* ---------- Job form sections ---------- */
+.form-section {
+  font-size: 12px; font-weight: 800; letter-spacing: .5px;
+  color: var(--gold); margin: 14px 0 4px; padding: 6px 10px;
+  background: rgba(217, 165, 39, .08); border-left: 3px solid var(--gold);
+  border-radius: 6px;
+}
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+@media (max-width: 500px) { .form-grid { grid-template-columns: 1fr; } }
+
 /* ---------- Password eye toggle ---------- */
 .pw-wrap { position: relative; }
 .pw-wrap input { padding-right: 44px; }
