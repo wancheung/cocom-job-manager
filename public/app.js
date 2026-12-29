@@ -24,6 +24,13 @@ const app = $('#app');
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function money(n) { return (n || 0).toLocaleString('vi-VN') + 'đ'; }
+/* Ngày luôn dd/mm/yyyy bất kể ngôn ngữ trình duyệt */
+function dateVN(d) {
+  if (!d) return '';
+  const [y, m, day] = String(d).split('-');
+  if (!y || !m || !day) return d;
+  return `${day}/${m}/${y}`;
+}
 function toast(msg, err) {
   const el = document.createElement('div');
   el.className = 'toast' + (err ? ' err' : '');
@@ -301,6 +308,7 @@ function renderJobs() {
     const q = state.search.toLowerCase();
     list = list.filter(j => (j.title || '').toLowerCase().includes(q) || (j.customer || '').toLowerCase().includes(q) || (j.code || '').toLowerCase().includes(q));
   }
+  list = [...list].sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31') || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
   const isAdmin = API.user.role === 'admin';
   $('#view').innerHTML = `
     <div class="job-list">
@@ -316,10 +324,10 @@ function renderJobs() {
             <span class="badge code">${esc(j.code || '')}</span>
             <span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
             ${j.isFinal ? '<span class="badge done">🏁 Final</span>' : ''}
-            ${j.dueDate ? `<span class="badge" style="margin-left:auto;color:var(--gold)">📅 ${esc(j.dueDate)}</span>` : ''}
+            ${j.dueDate ? `<span class="badge" style="margin-left:auto;color:var(--gold)">📅 ${dateVN(j.dueDate)}</span>` : ''}
           </div>
           <div class="title" style="margin-top:8px">${esc(j.title)}</div>
-          <div class="meta">${j.customer ? 'Khách: <b>' + esc(j.customer) + '</b> • ' : ''}${j.myRole ? 'Vai trò: <b>' + esc(j.myRole) + '</b>' : ''}${j.shootDate ? ' • 🎬 ' + esc(j.shootDate) : ''}</div>
+          <div class="meta">${j.customer ? 'Khách: <b>' + esc(j.customer) + '</b> • ' : ''}${j.myRole ? 'Vai trò: <b>' + esc(j.myRole) + '</b>' : ''}${j.shootDate ? ' • 🎬 ' + dateVN(j.shootDate) : ''}</div>
           ${mine ? `
           <div class="progress-row">
             <div class="prog"><span class="dot ${mine.copyDone ? 'ok' : ''}"></span>Chép/Tải file: <b>${mine.copyDone ? 'Xong' : 'Chưa'}</b></div>
@@ -359,8 +367,8 @@ function showJobDetail(job) {
       ${job.customer ? `<p style="color:var(--muted);font-size:13px">Khách: <b style="color:var(--text)">${esc(job.customer)}</b></p>` : ''}
       ${job.description ? `<p style="color:var(--muted);font-size:13.5px;margin:6px 0;white-space:pre-wrap">${esc(job.description)}</p>` : ''}
       <div class="row2" style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">
-        ${job.shootDate ? `<span class="badge">🎬 Quay: ${esc(job.shootDate)}</span>` : ''}
-        ${job.dueDate ? `<span class="badge">📅 Hạn: ${esc(job.dueDate)}</span>` : ''}
+        ${job.shootDate ? `<span class="badge">🎬 Quay: ${dateVN(job.shootDate)}</span>` : ''}
+        ${job.dueDate ? `<span class="badge">📅 Hạn: ${dateVN(job.dueDate)}</span>` : ''}
         <span class="badge money">💰 Cát-xé của bạn: ${money(mine.fee)}</span>
         <span class="badge">${mine.paid ? '✅ Đã thanh toán' : '⏳ Chưa thanh toán'}</span>
       </div>
@@ -1007,7 +1015,7 @@ function showPayQr(member, parsed, fee, job) {
       <h3>📱 Thanh toán cho ${esc(member.name)}</h3>
       <div class="row2" style="display:flex;gap:8px;margin:8px 0;flex-wrap:wrap">
         <span class="badge money">💰 ${money(fee)}</span>
-        ${job?.dueDate ? `<span class="badge">📅 ${esc(job.dueDate)}</span>` : ''}
+        ${job?.dueDate ? `<span class="badge">📅 ${dateVN(job.dueDate)}</span>` : ''}
       </div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
         ${esc(parsed.code || '')} • Số TK: <b style="color:var(--text)">${esc(parsed.acc)}</b>
